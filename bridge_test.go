@@ -114,3 +114,18 @@ func TestSignedValuesKeepTheirPurpose(t *testing.T) {
 		t.Fatal("tampered token accepted")
 	}
 }
+
+func TestExpiredMessageNotifiesSender(t *testing.T) {
+	m := NewMailbox(time.Minute, 10, 100)
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	_ = m.Put(&Message{Kind: "message", From: "a", To: "b", ToHandle: "bob", Text: "hello"})
+	now = now.Add(2 * time.Minute)
+	if got := m.Take(context.Background(), "b", 0); len(got) != 0 {
+		t.Fatal("expired message delivered")
+	}
+	got := m.Take(context.Background(), "a", 0)
+	if len(got) != 1 || got[0].Kind != "notice" || !strings.Contains(got[0].Text, "@bob") {
+		t.Fatalf("sender not told: %+v", got)
+	}
+}

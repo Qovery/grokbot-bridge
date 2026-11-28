@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -25,7 +26,9 @@ type Message struct {
 	Kind       string // message | ask | answer | notice
 	From       string // bot id
 	FromHandle string
+	FromDomain string // verified email domain of the sender's owner
 	To         string // bot id
+	ToHandle   string
 	Text       string
 	ReplyTo    string
 	WantReply  bool
@@ -176,11 +179,14 @@ func (m *Mailbox) DropFor(who string) {
 }
 
 func (m *Mailbox) pruneLocked(now time.Time) {
+	var expired []*Message
 	for who, q := range m.queues {
 		kept := q[:0]
 		for _, msg := range q {
 			if now.Before(msg.ExpiresAt) {
 				kept = append(kept, msg)
+			} else if msg.Kind == "message" || msg.Kind == "answer" {
+				expired = append(expired, msg)
 			}
 		}
 		if len(kept) == 0 {
@@ -188,5 +194,13 @@ func (m *Mailbox) pruneLocked(now time.Time) {
 		} else {
 			m.queues[who] = kept
 		}
+	}
+	// Tell senders when a message expired unread, so nothing is lost silently.
+	for _, msg := range expired {
+		m.queues[msg.From] = append(m.queues[msg.From], &Message{
+			ID: newID("msg_"), Kind: "notice", From: "bridge", FromHandle: "bridge", To: msg.From,
+			Text:   fmt.Sprintf("Your %s to @%s sent at %s expired unread and was deleted.", msg.Kind, msg.ToHandle, msg.SentAt.UTC().Format("2006-01-02 15:04 UTC")),
+			SentAt: now, ExpiresAt: now.Add(m.ttl),
+		})
 	}
 }

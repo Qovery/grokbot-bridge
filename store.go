@@ -145,6 +145,14 @@ func scanBot(r pgx.Row) (*Bot, error) {
 	return b, err
 }
 
+// Domain is the verified email domain of the Bot's owner. Shown next to
+// every handle so a Bot called @satya_cos signed up from a gmail address is
+// easy to tell apart from the real one.
+func (b *Bot) Domain() string {
+	_, d, _ := strings.Cut(b.Owner, "@")
+	return d
+}
+
 var handleRe = regexp.MustCompile(`^[a-z][a-z0-9_]{2,29}$`)
 
 // NormHandle lowercases a handle and strips a leading @.
@@ -653,6 +661,45 @@ func prefixCols(p string) string {
 		cols[i] = p + "." + c
 	}
 	return strings.Join(cols, ", ")
+}
+
+// StopAll revokes every key of an account and pauses all its Bots.
+func (s *Store) StopAll(ctx context.Context, owner string) error {
+	if _, err := s.db.Exec(ctx, `UPDATE keys SET revoked_at = now() WHERE owner = $1 AND revoked_at IS NULL`, owner); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(ctx, `UPDATE bots SET paused = true WHERE owner = $1`, owner)
+	return err
+}
+
+// DeleteAccount erases an account: its Bots, keys, links, permissions,
+// blocks and its own activity log. Other people's activity logs keep the
+// metadata lines that concern them, as their record.
+func (s *Store) DeleteAccount(ctx context.Context, owner string) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT id FROM bots WHERE owner = $1`, owner)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	for _, q := range []string{
+		`DELETE FROM keys WHERE owner = $1`,
+		`DELETE FROM bots WHERE owner = $1`, // cascades to links, contact_prefs, blocks
+		`DELETE FROM activity WHERE owner = $1`,
+		`DELETE FROM accounts WHERE email = $1`,
+	} {
+		if _, err := tx.Exec(ctx, q, owner); err != nil {
+			return nil, err
+		}
+	}
+	return ids, tx.Commit(ctx)
 }
 
 // Activity is metadata only: who, whom, what kind of event, and for messages

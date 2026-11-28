@@ -130,7 +130,7 @@ func TestEndToEnd(t *testing.T) {
 	// A plain message, delivered once.
 	must(bot["romaric"], "send_message", map[string]any{"to": "@morgan_cos", "text": "November invoices: AWS, Notion, Figma, Brevo?"})
 	got := items(bot["morgan"])
-	if len(got) != 1 || got[0]["from_verified"] != "@romaric_cos" || got[0]["judge"].(map[string]any)["verdict"] != "allow" {
+	if len(got) != 1 || got[0]["from_verified"] != "@romaric_cos" || got[0]["from_owner_domain"] != "qovery.example" || got[0]["judge"].(map[string]any)["verdict"] != "allow" {
 		t.Fatalf("inbox: %v", got)
 	}
 	if len(items(bot["morgan"])) != 0 {
@@ -260,6 +260,24 @@ func TestEndToEnd(t *testing.T) {
 	must(admin["romaric"], "update_bot", map[string]any{"bot": "romaric_sales", "invitations": "nobody"})
 	if _, isErr := call(bot["eve"], "send_invitation", map[string]any{"to": "@romaric_sales"}); !isErr {
 		t.Fatal("a Bot closed to invitations was invited")
+	}
+
+	// Emergency stop: every key revoked, every Bot paused.
+	if err := st.StopAll(ctx, people["eve"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.VerifyKey(ctx, bot["eve"]); ok {
+		t.Fatal("key still valid after emergency stop")
+	}
+
+	// Account deletion erases Bots, keys, links and the account's own log.
+	if _, err := st.DeleteAccount(ctx, people["eve"]); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	_ = st.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM bots WHERE owner = $1) + (SELECT count(*) FROM keys WHERE owner = $1) + (SELECT count(*) FROM activity WHERE owner = $1) + (SELECT count(*) FROM accounts WHERE email = $1)`, people["eve"]).Scan(&left)
+	if left != 0 {
+		t.Fatalf("%d rows left after deletion", left)
 	}
 
 	// Nothing in the database contains message text.

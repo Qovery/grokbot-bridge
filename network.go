@@ -154,3 +154,14 @@ func (n *Network) Asked(asker, me string) bool {
 	}
 	return false
 }
+
+// DropOwner forgets every held message an account had to decide on.
+func (n *Network) DropOwner(owner string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for id, h := range n.held {
+		if h.Owner == owner {
+			delete(n.held, id)
+		}
+	}
+}

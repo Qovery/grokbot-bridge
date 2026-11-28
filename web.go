@@ -98,6 +98,7 @@ func (a *App) render(w http.ResponseWriter, name string, data any) {
 type linkView struct {
 	Link
 	PeerHandle string
+	PeerDomain string
 	Note       string
 	Scan       ScanResult
 }
@@ -129,7 +130,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 		for _, l := range links {
 			_, ph := l.Peer(b.ID)
 			note, scan := Scan(l.Note)
-			lv := linkView{Link: l, PeerHandle: ph, Note: note, Scan: scan}
+			lv := linkView{Link: l, PeerHandle: ph, PeerDomain: a.bridge.domainOf(ctx, l.Requester), Note: note, Scan: scan}
 			switch {
 			case l.Status == StatusAccepted:
 				v.Contacts = append(v.Contacts, lv)
@@ -257,6 +258,39 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		}
 		a.store.Log(ctx, me, bot.Handle, "", "bot_updated", "invitations="+v+" (website)")
 		back("@" + bot.Handle + " now accepts invitations from: " + map[string]string{"everyone": "everyone", "email": "people who know your email", "nobody": "nobody"}[v] + ".")
+	case "stop":
+		if r.PostFormValue("confirm") != "on" {
+			back("Tick the box to confirm the emergency stop.")
+			return
+		}
+		bots, _ := a.store.ListBots(ctx, me)
+		if err := a.store.StopAll(ctx, me); err != nil {
+			back("Could not stop everything: " + err.Error())
+			return
+		}
+		for _, b := range bots {
+			a.bridge.mail.DropFor(b.ID)
+		}
+		a.store.Log(ctx, me, "", "", "emergency_stop", "all keys revoked, all Bots paused")
+		back("Emergency stop done: every key is revoked and every Bot is paused. Create new keys and unpause through your admin key when you are ready.")
+	case "delete":
+		if strings.TrimSpace(strings.ToLower(r.PostFormValue("confirm_email"))) != me {
+			back("Type your email exactly to delete your account.")
+			return
+		}
+		ids, err := a.store.DeleteAccount(ctx, me)
+		if err != nil {
+			back("Could not delete your account: " + err.Error())
+			return
+		}
+		for _, id := range ids {
+			a.bridge.mail.DropFor(id)
+		}
+		a.bridge.net.DropOwner(me)
+		log.Printf("account deleted (%d bots)", len(ids))
+		setCookie(w, sessionCookie, "", -1)
+		http.Redirect(w, r, "/?deleted=1", http.StatusSeeOther)
+		return
 	case "unblock":
 		bot := owned(r.PostFormValue("bot"))
 		if bot == nil {

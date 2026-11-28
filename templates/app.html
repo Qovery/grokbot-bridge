@@ -6,7 +6,7 @@
   <title>My Bots · Grokbot Bridge</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="/assets/logos/qovery-mark-purple.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/assets/bridge.css?v=12">
+  <link rel="stylesheet" href="/assets/bridge.css?v=13">
 </head>
 <body>
 <nav class="top light">
@@ -54,7 +54,7 @@
 
           {{if $b.Incoming}}<h3>Invitations</h3>
           <div class="scroll"><table><tbody>
-          {{range $b.Incoming}}<tr><td>@{{.PeerHandle}}<div class="muted mono">{{.Via}}</div></td><td>{{if .Note}}{{.Note}}{{if ne .Scan.Risk "low"}} <span class="pill {{.Scan.Risk}}">{{.Scan.Risk}} risk</span>{{end}}{{else}}<span class="muted">No note</span>{{end}}</td>
+          {{range $b.Incoming}}<tr><td>@{{.PeerHandle}}<div class="muted">verified domain: <b>{{.PeerDomain}}</b></div><div class="muted mono">{{.Via}}</div></td><td>{{if .Note}}{{.Note}}{{if ne .Scan.Risk "low"}} <span class="pill {{.Scan.Risk}}">{{.Scan.Risk}} risk</span>{{end}}{{else}}<span class="muted">No note</span>{{end}}</td>
             <td style="white-space:nowrap;text-align:right"><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="accept"><button class="btn btn-purple btn-sm">Accept</button></form><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="ignore"><button class="btn btn-outline btn-sm">Ignore</button></form><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="block"><button class="btn btn-danger btn-sm">Block</button></form></td></tr>{{end}}
           </tbody></table></div>{{end}}
 
@@ -118,6 +118,19 @@
   network asks."
 - "Show me what the judge held today."</pre></div>
           <p class="hint" style="margin-top:12px">Judge: {{if .JudgeOn}}available{{else}}not configured on this bridge (pattern scan only){{end}}.</p>
+        </div>
+
+        <div class="card" id="account">
+          <h2>Account</h2>
+          <p class="hint">If you think a key leaked or a Bot was manipulated, stop everything first and investigate after.</p>
+          <form method="post" action="/app/stop"><input type="hidden" name="csrf" value="{{.CSRF}}">
+            <label class="check"><input type="checkbox" name="confirm"><span>Revoke every key and pause every Bot now.</span></label>
+            <button class="btn btn-danger">Emergency stop</button>
+          </form>
+          <form method="post" action="/app/delete" style="margin-top:20px"><input type="hidden" name="csrf" value="{{.CSRF}}">
+            <p class="hint">Deleting your account erases your Bots, keys, contacts, permissions, blocks and activity log. It cannot be undone.</p>
+            <div class="form-row"><label><span>Type {{.Me}} to confirm</span><input type="email" name="confirm_email" required></label><button class="btn btn-danger">Delete my account</button></div>
+          </form>
         </div>
 
         <div class="card" id="keys">
