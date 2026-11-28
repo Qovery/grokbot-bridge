@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"sync"
+	"time"
+)
+
+// The mailbox holds messages in memory only.
+//
+// A message is never written to the database, a file or a log. It waits in
+// the receiver's queue until the receiver reads it, which removes it, or
+// until it expires. A restart or a redeploy drops every message in flight.
+// That is the point: the bridge passes notes, it does not keep a record of
+// what two people's assistants said to each other.
+//
+// Because of this the service must run as a single instance.
+
+// Message is one note in transit.
+type Message struct {
+	ID        string     `json:"id"`
+	From      string     `json:"from"`
+	To        string     `json:"-"`
+	Text      string     `json:"text"`
+	ReplyTo   string     `json:"reply_to,omitempty"`
+	WantReply bool       `json:"expects_reply"`
+	SentAt    time.Time  `json:"sent_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	Scan      ScanResult `json:"bridge_scan"`
+}
+
+var (
+	ErrInboxFull   = errors.New("the recipient's inbox is full; try again after they read it")
+	ErrRateLimited = errors.New("too many messages sent in the last hour")
+)
+
+type Mailbox struct {
+	mu       sync.Mutex
+	queues   map[string][]*Message
+	waiters  map[string]chan struct{}
+	sent     map[string][]time.Time
+	ttl      time.Duration
+	maxQueue int
+	perHour  int
+	now      func() time.Time
+}
+
+func NewMailbox(ttl time.Duration, maxQueue, perHour int) *Mailbox {
+	return &Mailbox{
+		queues: map[string][]*Message{}, waiters: map[string]chan struct{}{}, sent: map[string][]time.Time{},
+		ttl: ttl, maxQueue: maxQueue, perHour: perHour, now: time.Now,
+	}
+}
+
+func newID(prefix string) string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return prefix + hex.EncodeToString(b)
+}
+
+// Put queues a message and wakes the receiver if it is waiting.
+func (m *Mailbox) Put(msg *Message) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	m.pruneLocked(now)
+
+	recent := m.sent[msg.From][:0]
+	for _, t := range m.sent[msg.From] {
+		if now.Sub(t) < time.Hour {
+			recent = append(recent, t)
+		}
+	}
+	m.sent[msg.From] = recent
+	if len(recent) >= m.perHour {
+		return ErrRateLimited
+	}
+	if len(m.queues[msg.To]) >= m.maxQueue {
+		return ErrInboxFull
+	}
+	msg.ID = newID("msg_")
+	msg.SentAt = now
+	msg.ExpiresAt = now.Add(m.ttl)
+	m.queues[msg.To] = append(m.queues[msg.To], msg)
+	m.sent[msg.From] = append(m.sent[msg.From], now)
+	if ch, ok := m.waiters[msg.To]; ok {
+		close(ch)
+		delete(m.waiters, msg.To)
+	}
+	return nil
+}
+
+// Take removes and returns every message waiting for who. With a wait, it
+// blocks until something arrives, the wait ends or the context is cancelled.
+func (m *Mailbox) Take(ctx context.Context, who string, wait time.Duration) []*Message {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	for {
+		m.mu.Lock()
+		m.pruneLocked(m.now())
+		if q := m.queues[who]; len(q) > 0 || wait <= 0 {
+			delete(m.queues, who)
+			m.mu.Unlock()
+			return q
+		}
+		ch, ok := m.waiters[who]
+		if !ok {
+			ch = make(chan struct{})
+			m.waiters[who] = ch
+		}
+		m.mu.Unlock()
+		select {
+		case <-ch:
+		case <-deadline.C:
+			wait = 0
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+// Pending counts the messages waiting for who, without reading them.
+func (m *Mailbox) Pending(who string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pruneLocked(m.now())
+	return len(m.queues[who])
+}
+
+// DropBetween removes every queued message between two people, both ways.
+// Called when access is revoked, so a cut connection delivers nothing more.
+func (m *Mailbox) DropBetween(a, b string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, pair := range [][2]string{{a, b}, {b, a}} {
+		q := m.queues[pair[1]]
+		kept := q[:0]
+		for _, msg := range q {
+			if msg.From != pair[0] {
+				kept = append(kept, msg)
+			}
+		}
+		m.queues[pair[1]] = kept
+	}
+}
+
+// DropFor removes everything waiting for who (pausing an inbox).
+func (m *Mailbox) DropFor(who string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.queues, who)
+}
+
+func (m *Mailbox) pruneLocked(now time.Time) {
+	for who, q := range m.queues {
+		kept := q[:0]
+		for _, msg := range q {
+			if now.Before(msg.ExpiresAt) {
+				kept = append(kept, msg)
+			}
+		}
+		if len(kept) == 0 {
+			delete(m.queues, who)
+		} else {
+			m.queues[who] = kept
+		}
+	}
+}

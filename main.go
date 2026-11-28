@@ -1,0 +1,88 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"html/template"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+func env(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	base := strings.TrimRight(env("PUBLIC_BASE_URL", "http://localhost:8080"), "/")
+	secret := env("SESSION_SECRET", "")
+	if len(secret) < 32 {
+		log.Fatal("SESSION_SECRET must be at least 32 characters")
+	}
+	var domains []string
+	for _, d := range strings.Split(env("ALLOWED_EMAIL_DOMAINS", ""), ",") {
+		if d = strings.ToLower(strings.TrimSpace(d)); d != "" {
+			domains = append(domains, d)
+		}
+	}
+	ttlMin, _ := strconv.Atoi(env("MESSAGE_TTL_MINUTES", "1440"))
+	auth := &AuthConfig{
+		Domain: env("AUTH0_DOMAIN", ""), ClientID: env("AUTH0_CLIENT_ID", ""), Audience: env("AUTH0_AUDIENCE", ""),
+		BaseURL: base, Secret: []byte(secret), AllowedDomains: domains,
+	}
+
+	var store *Store
+	if dsn := env("DATABASE_URL", ""); dsn != "" {
+		var err error
+		for i := 0; i < 10; i++ {
+			if store, err = OpenStore(ctx, dsn); err == nil {
+				break
+			}
+			log.Printf("database not ready: %v", err)
+			time.Sleep(3 * time.Second)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		go func() {
+			for range time.Tick(time.Hour) {
+				store.Prune(context.Background())
+			}
+		}()
+	} else {
+		log.Print("DATABASE_URL is not set: serving the public page only")
+	}
+
+	tpl := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))
+	ttl := time.Duration(ttlMin) * time.Minute
+	app := &App{
+		auth: auth, store: store, tpl: tpl, base: base,
+		bridge: &Bridge{store: store, mail: NewMailbox(ttl, 200, 120), ttl: ttl, allowedDomains: domains},
+	}
+
+	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 60 * time.Second}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+	}()
+	log.Printf("grokbot-bridge listening on %s (%s)", srv.Addr, base)
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatal(err)
+	}
+}

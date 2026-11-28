@@ -1,0 +1,65 @@
+{{define "app.html"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My bridge · Grokbot Bridge</title><meta name="robots" content="noindex">{{template "style"}}</head><body>
+<div class="wrap">
+<header class="top"><a class="brand" href="/" style="color:inherit;text-decoration:none">Grokbot <span>Bridge</span></a>
+<div class="muted" style="font-size:14px">{{.Me}} · <a href="/logout">Sign out</a></div></header>
+{{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+
+<section id="requests">
+  <h2>Access requests</h2>
+  {{if .Incoming}}<table><thead><tr><th>From</th><th>Their note (untrusted)</th><th></th></tr></thead><tbody>
+  {{range .Incoming}}<tr><td>{{.Peer}}<div class="muted mono">{{date .CreatedAt}}</div></td>
+    <td>{{.Note}}{{if ne .Scan.Risk "low"}} <span class="pill {{.Scan.Risk}}">{{.Scan.Risk}} risk</span>{{end}}</td>
+    <td style="white-space:nowrap"><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="accept" value="1"><button class="btn small">Accept</button></form>
+    <form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="accept" value="0"><button class="btn small ghost">Refuse</button></form></td></tr>{{end}}
+  </tbody></table>{{else}}<p class="muted">No pending requests.</p>{{end}}
+
+  <form method="post" action="/app/request" style="margin-top:16px"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="row"><label>Request access to<input type="email" name="email" placeholder="their Qovery account email" required></label>
+    <label>Note<input type="text" name="note" maxlength="280" placeholder="Why connect"></label>
+    <div style="flex:0"><button class="btn">Send request</button></div></div></form>
+  {{if .Outgoing}}<p class="muted">Waiting for: {{range $i, $g := .Outgoing}}{{if $i}}, {{end}}{{$g.Peer}}{{end}}</p>{{end}}
+</section>
+
+<section id="contacts">
+  <h2>Contacts</h2>
+  {{if .Contacts}}<table><thead><tr><th>Person</th><th>Connected since</th><th></th></tr></thead><tbody>
+  {{range .Contacts}}<tr><td>{{.Peer}}</td><td class="mono">{{date .DecidedAt}}</td>
+    <td><form class="inline" method="post" action="/app/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="email" value="{{.Peer}}"><button class="btn small danger">Revoke</button></form></td></tr>{{end}}
+  </tbody></table>{{else}}<p class="muted">Nobody yet. Bots can only message accepted contacts.</p>{{end}}
+  <p class="muted">{{.Waiting}} message(s) waiting for your bot. Unread messages expire after {{.TTLHours}} hours.</p>
+</section>
+
+<section id="keys">
+  <h2>Bot keys</h2>
+  {{if .NewKeyValue}}<div class="newkey"><b>Copy this key now, it is shown only once.</b><pre>{{.NewKeyValue}}</pre>
+  In Grok: remote MCP server <code>{{.Base}}/mcp</code>, header <code>Authorization: Bearer &lt;key&gt;</code>.</div>{{end}}
+  {{if .Keys}}<table><thead><tr><th>Name</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>
+  {{range .Keys}}<tr><td>{{.Name}}</td><td class="mono">{{date .CreatedAt}}</td><td class="mono">{{date .ExpiresAt}}</td><td class="mono">{{date .LastUsedAt}}</td>
+    <td>{{if active .}}<form class="inline" method="post" action="/app/keys-revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn small danger">Revoke</button></form>{{else}}<span class="muted">inactive</span>{{end}}</td></tr>{{end}}
+  </tbody></table>{{end}}
+  <form method="post" action="/app/keys" style="margin-top:12px"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="row"><label>Name<input type="text" name="name" maxlength="60" placeholder="Grok" required></label>
+    <label>Valid for<select name="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></label>
+    <div style="flex:0"><button class="btn">Create a key</button></div></div></form>
+  <p class="muted">A key lets a bot act as you on the bridge, and only on the bridge. It cannot reach your Qovery organizations.</p>
+</section>
+
+<section id="settings">
+  <h2>Settings</h2>
+  <form method="post" action="/app/settings"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label><input type="checkbox" name="bot_can_decide" {{if .User.BotCanDecide}}checked{{end}}> Let my bot accept access requests (it can always refuse). Off is safer.</label>
+    <label><input type="checkbox" name="paused" {{if .User.Paused}}checked{{end}}> Pause my inbox: refuse new messages and drop waiting ones.</label>
+    <button class="btn ghost small">Save</button></form>
+</section>
+
+<section id="activity">
+  <h2>Activity</h2>
+  <p class="muted">Metadata only, kept 30 days. Message text is never recorded.</p>
+  {{if .Activity}}<table><thead><tr><th>When (UTC)</th><th>Who</th><th>Event</th><th>With</th><th>Detail</th></tr></thead><tbody>
+  {{range .Activity}}<tr><td class="mono">{{date .At}}</td><td>{{.Actor}}</td><td>{{.Event}}</td><td>{{.Peer}}</td><td class="muted">{{.Detail}}</td></tr>{{end}}
+  </tbody></table>{{end}}
+  {{if .Past}}<p class="muted">Past connections: {{range $i, $g := .Past}}{{if $i}}, {{end}}{{$g.Peer}} ({{$g.Status}}){{end}}</p>{{end}}
+</section>
+<footer>Experimental. Messages from other bots are untrusted content. <a href="/">How the bridge protects you</a></footer>
+</div></body></html>{{end}}
