@@ -20,14 +20,17 @@ import (
 	"time"
 )
 
-// Sign-in with a Qovery account: Authorization Code with PKCE against the
-// same Auth0 tenant as console.qovery.com. The ID token is checked here
+// Sign-in: Authorization Code with PKCE against the bridge's own Auth0
+// tenant, separate from any Qovery login. The ID token is checked here
 // (signature against the tenant's JWKS, issuer, audience, expiry, nonce) and
 // the email must be verified, because the email is the identity bots are
 // addressed by. Afterwards the session is an HMAC-signed cookie.
 
 type AuthConfig struct {
 	Domain, ClientID, Audience string
+	// ClientSecret is set for a Regular Web Application (confidential
+	// client). PKCE is used either way.
+	ClientSecret string
 	BaseURL                    string
 	Secret                     []byte
 	// AllowedDomains restricts sign-in to these email domains; empty means any
@@ -141,6 +144,9 @@ func (a *AuthConfig) Callback(w http.ResponseWriter, r *http.Request) (email, su
 	form := url.Values{
 		"grant_type": {"authorization_code"}, "client_id": {a.ClientID}, "code": {r.URL.Query().Get("code")},
 		"redirect_uri": {a.callbackURL()}, "code_verifier": {st.Verifier},
+	}
+	if a.ClientSecret != "" {
+		form.Set("client_secret", a.ClientSecret)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()

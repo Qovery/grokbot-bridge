@@ -48,18 +48,18 @@
       ]
     },
     {
-      id: 'intro', label: 'Introductions',
-      icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M17 7v6M14 10h6"/>',
+      id: 'network', label: 'Ask the network',
+      icon: '<circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/>',
       left: { owner: 'Romaric', initial: 'R', role: 'CEO, Qovery' },
-      right: { owner: 'Priya', initial: 'P', role: 'CEO, Northwind (partner)' },
+      right: { owner: 'Priya', initial: 'P', role: 'CEO, Northwind (one of 14 contacts)' },
       steps: [
-        { side: 'L', kind: 'me', text: 'Ask Priya who runs platform engineering at Northwind. I want a 20 minute call.' },
-        { side: 'L', kind: 'send', text: "I've asked Priya's chief of staff for the right person." },
-        { side: 'R', kind: 'recv', text: 'Romaric would like a 20 minute call with whoever runs platform engineering at Northwind. Who is the right person?' },
-        { side: 'R', kind: 'card', text: 'Romaric asks for an intro to your platform lead. Share Sam Lee as the contact?', answer: 'Yes, introduce them' },
-        { side: 'R', kind: 'send', text: 'Sam Lee leads platform engineering and agreed to a call. Sam will reply to your intro email.' },
-        { side: 'L', kind: 'recv', text: 'Sam Lee leads platform engineering and agreed to a call. Sam will reply to your intro email.' },
-        { side: 'L', kind: 'bot', text: "Sam Lee at Northwind agreed. I've drafted the intro email for you to approve." }
+        { side: 'L', kind: 'me', text: "Does anyone in my network know the CTO of Acme? I'd like a 20 minute call." },
+        { side: 'L', kind: 'send', ask: 14, text: 'I asked your 14 contacts that accept network asks, in anycast mode: the first one who can help closes it.' },
+        { side: 'R', kind: 'recv', ask: true, text: "Does anyone know the CTO of Acme? Romaric would like a 20 minute call." },
+        { side: 'R', kind: 'card', text: "Sam Lee, Acme's CTO, is in your contacts. Offer to introduce Romaric?", answer: 'Yes, introduce them' },
+        { side: 'R', kind: 'send', closes: true, text: "Sam Lee is Acme's CTO. I've sent Sam an introduction request from Romaric's chief of staff." },
+        { side: 'L', kind: 'recv', text: "Sam Lee is Acme's CTO. I've sent Sam an introduction request from Romaric's chief of staff." },
+        { side: 'L', kind: 'bot', text: 'Priya answered first, so the other 13 contacts stopped receiving the ask. Sam has the intro request.' }
       ]
     },
     {
@@ -212,14 +212,16 @@
       bot(esc(step.text), 'gb-b')
       if (step.revoke) { bridge.classList.add('cut'); addLog('Connection revoked', 'bad') }
     } else if (step.kind === 'send') {
-      bot(esc(step.text) + '<div class="gb-via"><img src="/assets/logos/qovery-mark-purple.svg" alt="">Grokbot Bridge · to ' + esc(peer.owner) + "'s chief of staff</div>", 'gb-b')
+      bot(esc(step.text) + '<div class="gb-via"><img src="/assets/logos/qovery-mark-purple.svg" alt="">Grokbot Bridge · to ' + (step.ask ? step.ask + ' contacts' : esc(peer.owner) + "'s chief of staff") + '</div>', 'gb-b')
       fly(step.side)
-      addLog('Sender verified: ' + me.owner)
+      if (step.ask) addLog('Anycast ask to ' + step.ask + ' contacts')
+      else addLog('Sender verified: ' + me.owner)
+      if (step.closes) { addLog('First yes: ask closed', 'ok'); addLog('13 copies withdrawn') }
     } else if (step.kind === 'recv') {
       var scan = step.risky
         ? '<em class="bad">high risk: overrides instructions, asks for secrets, hides it from the human</em>'
         : '<em>low risk</em>'
-      bubble(step.side, '<div class="gb-from"><span class="av sm cloud" style="--c:#fff"></span>' + esc(peer.owner) + "'s chief of staff · via the bridge</div>" + esc(step.text) + '<div class="gb-scan">Scan: ' + scan + '</div>', 'gb-b recv' + (step.risky ? ' risky' : ''))
+      bubble(step.side, '<div class="gb-from"><span class="av sm cloud" style="--c:#fff"></span>' + esc(peer.owner) + "'s chief of staff · " + (step.ask ? 'network ask' : 'via the bridge') + '</div>' + esc(step.text) + '<div class="gb-scan">Scan: ' + scan + '</div>', 'gb-b recv' + (step.risky ? ' risky' : ''))
       addLog(step.risky ? 'Scan: high risk, 3 reasons' : 'Scan: low risk', step.risky ? 'bad' : 'ok')
       addLog('Read, then deleted')
     } else if (step.kind === 'card') {

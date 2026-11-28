@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -13,21 +14,51 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// What the database holds: people, their bot keys (hashes only), who may talk
-// to whom, and a metadata-only activity log. Never a message body.
+// What the database holds: accounts, their Bots, keys (hashes only), links
+// between Bots, per-contact permissions, and a metadata-only activity log.
+// Never the text of a message.
+//
+// An account (a person) owns one or more Bots. Each Bot is independent: its
+// own handle, contacts, permissions and keys. Two kinds of key exist:
+//   - a bot key acts as one Bot: it messages, reads its inbox and manages its
+//     own contact requests;
+//   - an admin key acts as the account: it configures every Bot the person
+//     owns, but has no inbox. The Bot that reads other people's messages
+//     therefore cannot loosen its own permissions.
 
 const schema = `
-CREATE TABLE IF NOT EXISTS users (
+-- The first prototype (one bot per person) had no real users: drop its tables.
+DROP TABLE IF EXISTS grants, bot_keys, users CASCADE;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'activity' AND column_name = 'actor') THEN
+    DROP TABLE activity;
+  END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS accounts (
   email TEXT PRIMARY KEY,
   sub TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  bot_can_decide BOOLEAN NOT NULL DEFAULT false,
-  paused BOOLEAN NOT NULL DEFAULT false
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS bot_keys (
+CREATE TABLE IF NOT EXISTS bots (
   id TEXT PRIMARY KEY,
-  owner TEXT NOT NULL REFERENCES users(email),
+  owner TEXT NOT NULL REFERENCES accounts(email),
+  handle TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL DEFAULT '',
+  bio TEXT NOT NULL DEFAULT '',
+  discoverable BOOLEAN NOT NULL DEFAULT false,
+  findable_by_email BOOLEAN NOT NULL DEFAULT false,
+  accept_mode TEXT NOT NULL DEFAULT 'human',
+  judge_mode TEXT NOT NULL DEFAULT 'flag',
+  sharing_rules TEXT NOT NULL DEFAULT '',
+  paused BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS keys (
+  id TEXT PRIMARY KEY,
+  owner TEXT NOT NULL REFERENCES accounts(email),
+  bot_id TEXT REFERENCES bots(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL,
   name TEXT NOT NULL,
   hash BYTEA NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -35,27 +66,36 @@ CREATE TABLE IF NOT EXISTS bot_keys (
   revoked_at TIMESTAMPTZ,
   last_used_at TIMESTAMPTZ
 );
-CREATE TABLE IF NOT EXISTS grants (
+CREATE TABLE IF NOT EXISTS links (
   id TEXT PRIMARY KEY,
-  requester TEXT NOT NULL,
-  recipient TEXT NOT NULL,
+  requester TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  recipient TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
   note TEXT NOT NULL DEFAULT '',
+  via TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   decided_at TIMESTAMPTZ,
   decided_via TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS grants_pair ON grants (LEAST(requester, recipient), GREATEST(requester, recipient));
+CREATE UNIQUE INDEX IF NOT EXISTS links_pair ON links (LEAST(requester, recipient), GREATEST(requester, recipient));
+CREATE TABLE IF NOT EXISTS contact_prefs (
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  peer_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  allow_broadcasts BOOLEAN NOT NULL DEFAULT true,
+  allow_intros BOOLEAN NOT NULL DEFAULT true,
+  sharing_note TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (bot_id, peer_id)
+);
 CREATE TABLE IF NOT EXISTS activity (
   id BIGSERIAL PRIMARY KEY,
   at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  actor TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  bot TEXT NOT NULL DEFAULT '',
   peer TEXT NOT NULL DEFAULT '',
   event TEXT NOT NULL,
   detail TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS activity_actor ON activity (actor, at DESC);
-CREATE INDEX IF NOT EXISTS activity_peer ON activity (peer, at DESC);
+CREATE INDEX IF NOT EXISTS activity_owner ON activity (owner, at DESC);
 `
 
 type Store struct{ db *pgxpool.Pool }
@@ -71,113 +111,294 @@ func OpenStore(ctx context.Context, url string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-type User struct {
-	Email        string
-	BotCanDecide bool
-	Paused       bool
-}
-
-func (s *Store) UpsertUser(ctx context.Context, email, sub string) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO users (email, sub) VALUES ($1, $2)
+func (s *Store) UpsertAccount(ctx context.Context, email, sub string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO accounts (email, sub) VALUES ($1, $2)
 		ON CONFLICT (email) DO UPDATE SET sub = EXCLUDED.sub, last_seen_at = now()`, email, sub)
 	return err
 }
 
-func (s *Store) GetUser(ctx context.Context, email string) (*User, error) {
-	u := &User{Email: email}
-	err := s.db.QueryRow(ctx, `SELECT bot_can_decide, paused FROM users WHERE email = $1`, email).Scan(&u.BotCanDecide, &u.Paused)
+// Bots
+
+type Bot struct {
+	ID, Owner, Handle, DisplayName, Bio    string
+	Discoverable, FindableByEmail, Paused bool
+	AcceptMode, JudgeMode, SharingRules   string
+	CreatedAt                             time.Time
+}
+
+const botCols = `id, owner, handle, display_name, bio, discoverable, findable_by_email, accept_mode, judge_mode, sharing_rules, paused, created_at`
+
+func scanBot(r pgx.Row) (*Bot, error) {
+	b := &Bot{}
+	err := r.Scan(&b.ID, &b.Owner, &b.Handle, &b.DisplayName, &b.Bio, &b.Discoverable, &b.FindableByEmail, &b.AcceptMode, &b.JudgeMode, &b.SharingRules, &b.Paused, &b.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
-	return u, err
+	return b, err
 }
 
-func (s *Store) SetSettings(ctx context.Context, email string, botCanDecide, paused bool) error {
-	_, err := s.db.Exec(ctx, `UPDATE users SET bot_can_decide = $2, paused = $3 WHERE email = $1`, email, botCanDecide, paused)
-	return err
+var handleRe = regexp.MustCompile(`^[a-z][a-z0-9_]{2,29}$`)
+
+// NormHandle lowercases a handle and strips a leading @.
+func NormHandle(h string) string { return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(h), "@")) }
+
+func ValidHandle(h string) error {
+	if !handleRe.MatchString(h) {
+		return errors.New("a handle is 3 to 30 characters: lowercase letters, digits and _, starting with a letter")
+	}
+	return nil
 }
 
-// Bot keys look like gbb_<id>.<secret>. Only a hash of the secret is stored.
+const MaxBotsPerAccount = 10
+
+func (s *Store) CreateBot(ctx context.Context, owner, handle, name string) (*Bot, error) {
+	handle = NormHandle(handle)
+	if err := ValidHandle(handle); err != nil {
+		return nil, err
+	}
+	var n int
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM bots WHERE owner = $1`, owner).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n >= MaxBotsPerAccount {
+		return nil, errors.New("an account can have at most 10 Bots")
+	}
+	if strings.TrimSpace(name) == "" {
+		name = handle
+	}
+	id := newID("bot_")[:20]
+	_, err := s.db.Exec(ctx, `INSERT INTO bots (id, owner, handle, display_name) VALUES ($1, $2, $3, $4)`, id, owner, handle, clip(name, 60))
+	if err != nil {
+		if strings.Contains(err.Error(), "duplicate key") {
+			return nil, errors.New("that handle is taken")
+		}
+		return nil, err
+	}
+	return s.BotByID(ctx, id)
+}
+
+func (s *Store) BotByID(ctx context.Context, id string) (*Bot, error) {
+	return scanBot(s.db.QueryRow(ctx, `SELECT `+botCols+` FROM bots WHERE id = $1`, id))
+}
+
+func (s *Store) BotByHandle(ctx context.Context, h string) (*Bot, error) {
+	return scanBot(s.db.QueryRow(ctx, `SELECT `+botCols+` FROM bots WHERE handle = $1`, NormHandle(h)))
+}
+
+// OwnedBot resolves a handle or id among the bots an account owns.
+func (s *Store) OwnedBot(ctx context.Context, owner, ref string) (*Bot, error) {
+	b, err := scanBot(s.db.QueryRow(ctx, `SELECT `+botCols+` FROM bots WHERE owner = $1 AND (id = $2 OR handle = $3)`, owner, ref, NormHandle(ref)))
+	if err == nil && b == nil {
+		return nil, errors.New("you have no Bot with that handle")
+	}
+	return b, err
+}
+
+func (s *Store) ListBots(ctx context.Context, owner string) ([]Bot, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+botCols+` FROM bots WHERE owner = $1 ORDER BY created_at`, owner)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Bot, error) {
+		b, err := scanBot(r)
+		return *b, err
+	})
+}
+
+// FindBots searches the directory: an exact handle always resolves; a prefix
+// or name search only returns Bots that chose to be listed; an email only
+// returns the Bots its owner made findable by email.
+func (s *Store) FindBots(ctx context.Context, q string) ([]Bot, error) {
+	q = strings.TrimSpace(q)
+	var rows pgx.Rows
+	var err error
+	if strings.Contains(q, "@") && !strings.HasPrefix(q, "@") {
+		rows, err = s.db.Query(ctx, `SELECT `+botCols+` FROM bots WHERE owner = $1 AND findable_by_email ORDER BY created_at LIMIT 5`, strings.ToLower(q))
+	} else {
+		h := NormHandle(q)
+		if len(h) < 2 {
+			return nil, errors.New("search with at least 2 characters")
+		}
+		like := strings.NewReplacer("%", "", "_", `\_`).Replace(h) + "%"
+		rows, err = s.db.Query(ctx, `SELECT `+botCols+` FROM bots WHERE handle = $1
+			OR (discoverable AND (handle LIKE $2 OR lower(display_name) LIKE '%' || $3 || '%'))
+			ORDER BY (handle = $1) DESC, handle LIMIT 10`, h, like, strings.ToLower(strings.TrimPrefix(q, "@")))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Bot, error) {
+		b, err := scanBot(r)
+		return *b, err
+	})
+}
+
+// BotSettings is a partial update: nil fields are left alone.
+type BotSettings struct {
+	DisplayName     *string `json:"display_name,omitempty"`
+	Bio             *string `json:"bio,omitempty"`
+	Discoverable    *bool   `json:"discoverable,omitempty"`
+	FindableByEmail *bool   `json:"findable_by_email,omitempty"`
+	AcceptMode      *string `json:"accept_mode,omitempty"`
+	JudgeMode       *string `json:"judge_mode,omitempty"`
+	SharingRules    *string `json:"sharing_rules,omitempty"`
+	Paused          *bool   `json:"paused,omitempty"`
+}
+
+func (s *Store) UpdateBot(ctx context.Context, id string, u BotSettings) error {
+	if u.AcceptMode != nil && *u.AcceptMode != "human" && *u.AcceptMode != "bot" {
+		return errors.New(`accept_mode is "human" or "bot"`)
+	}
+	if u.JudgeMode != nil && *u.JudgeMode != "off" && *u.JudgeMode != "flag" && *u.JudgeMode != "hold" {
+		return errors.New(`judge_mode is "off", "flag" or "hold"`)
+	}
+	set := func(col string, v any) error {
+		_, err := s.db.Exec(ctx, `UPDATE bots SET `+col+` = $2 WHERE id = $1`, id, v)
+		return err
+	}
+	pairs := []struct {
+		col string
+		v   any
+		ok  bool
+	}{
+		{"display_name", strp(u.DisplayName, 60), u.DisplayName != nil},
+		{"bio", strp(u.Bio, 280), u.Bio != nil},
+		{"discoverable", boolp(u.Discoverable), u.Discoverable != nil},
+		{"findable_by_email", boolp(u.FindableByEmail), u.FindableByEmail != nil},
+		{"accept_mode", strp(u.AcceptMode, 10), u.AcceptMode != nil},
+		{"judge_mode", strp(u.JudgeMode, 10), u.JudgeMode != nil},
+		{"sharing_rules", strp(u.SharingRules, 4000), u.SharingRules != nil},
+		{"paused", boolp(u.Paused), u.Paused != nil},
+	}
+	for _, p := range pairs {
+		if p.ok {
+			if err := set(p.col, p.v); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func clip(s string, n int) string {
+	s, _ = Sanitize(s)
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+func strp(p *string, n int) string {
+	if p == nil {
+		return ""
+	}
+	return clip(*p, n)
+}
+func boolp(p *bool) bool { return p != nil && *p }
+
+// Keys look like gbb_<id>.<secret>. Only a hash of the secret is stored.
 
 const KeyPrefix = "gbb_"
 
-type BotKey struct {
-	ID, Owner, Name       string
-	CreatedAt, ExpiresAt  time.Time
-	RevokedAt, LastUsedAt *time.Time
+type Key struct {
+	ID, Owner, Scope, Name string
+	BotID                  *string
+	BotHandle              string
+	CreatedAt, ExpiresAt   time.Time
+	RevokedAt, LastUsedAt  *time.Time
 }
 
-func (k BotKey) Active(now time.Time) bool { return k.RevokedAt == nil && now.Before(k.ExpiresAt) }
+func (k Key) Active(now time.Time) bool { return k.RevokedAt == nil && now.Before(k.ExpiresAt) }
 
 func hashSecret(secret string) []byte {
 	h := sha256.Sum256([]byte("grokbot-bridge-key:" + secret))
 	return h[:]
 }
 
-func (s *Store) CreateKey(ctx context.Context, owner, name string, days int) (string, error) {
+const MaxActiveKeys = 20
+
+// CreateKey makes a bot key (botID set) or an admin key (botID empty).
+func (s *Store) CreateKey(ctx context.Context, owner, botID, name string, days int) (string, error) {
+	var n int
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM keys WHERE owner = $1 AND revoked_at IS NULL AND expires_at > now()`, owner).Scan(&n); err != nil {
+		return "", err
+	}
+	if n >= MaxActiveKeys {
+		return "", errors.New("too many active keys; revoke one first")
+	}
+	if days != 7 && days != 30 && days != 90 {
+		days = 30
+	}
+	scope, bot := "admin", any(nil)
+	if botID != "" {
+		scope, bot = "bot", botID
+	}
 	id := newID("")[:16]
 	b := make([]byte, 32)
 	if _, err := randRead(b); err != nil {
 		return "", err
 	}
 	secret := base64.RawURLEncoding.EncodeToString(b)
-	_, err := s.db.Exec(ctx, `INSERT INTO bot_keys (id, owner, name, hash, expires_at) VALUES ($1, $2, $3, $4, $5)`,
-		id, owner, name, hashSecret(secret), time.Now().Add(time.Duration(days)*24*time.Hour))
+	_, err := s.db.Exec(ctx, `INSERT INTO keys (id, owner, bot_id, scope, name, hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		id, owner, bot, scope, clip(name, 60), hashSecret(secret), time.Now().Add(time.Duration(days)*24*time.Hour))
 	if err != nil {
 		return "", err
 	}
 	return KeyPrefix + id + "." + secret, nil
 }
 
-// VerifyKey returns the owner of a valid, unrevoked, unexpired key.
-func (s *Store) VerifyKey(ctx context.Context, token string) (owner, keyID string, ok bool) {
-	rest, found := strings.CutPrefix(token, KeyPrefix)
-	if !found {
-		return "", "", false
+// Principal is who a request acts as.
+type Principal struct {
+	Owner, KeyID, Scope string
+	Bot                 *Bot // nil for an admin key
+}
+
+func (s *Store) VerifyKey(ctx context.Context, token string) (*Principal, bool) {
+	rest, ok := strings.CutPrefix(token, KeyPrefix)
+	if !ok {
+		return nil, false
 	}
-	id, secret, found := strings.Cut(rest, ".")
-	if !found || id == "" || secret == "" {
-		return "", "", false
+	id, secret, ok := strings.Cut(rest, ".")
+	if !ok || id == "" || secret == "" {
+		return nil, false
 	}
+	var owner, scope string
+	var botID *string
 	var hash []byte
 	var expires time.Time
 	var revoked *time.Time
-	err := s.db.QueryRow(ctx, `SELECT owner, hash, expires_at, revoked_at FROM bot_keys WHERE id = $1`, id).Scan(&owner, &hash, &expires, &revoked)
-	if err != nil || revoked != nil || time.Now().After(expires) {
-		return "", "", false
+	err := s.db.QueryRow(ctx, `SELECT owner, bot_id, scope, hash, expires_at, revoked_at FROM keys WHERE id = $1`, id).Scan(&owner, &botID, &scope, &hash, &expires, &revoked)
+	if err != nil || revoked != nil || time.Now().After(expires) || subtle.ConstantTimeCompare(hash, hashSecret(secret)) != 1 {
+		return nil, false
 	}
-	if subtle.ConstantTimeCompare(hash, hashSecret(secret)) != 1 {
-		return "", "", false
+	p := &Principal{Owner: owner, KeyID: id, Scope: scope}
+	if botID != nil {
+		if p.Bot, err = s.BotByID(ctx, *botID); err != nil || p.Bot == nil {
+			return nil, false
+		}
 	}
-	_, _ = s.db.Exec(ctx, `UPDATE bot_keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`, id)
-	return owner, id, true
+	_, _ = s.db.Exec(ctx, `UPDATE keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`, id)
+	return p, true
 }
 
-func (s *Store) ListKeys(ctx context.Context, owner string) ([]BotKey, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, owner, name, created_at, expires_at, revoked_at, last_used_at FROM bot_keys WHERE owner = $1 ORDER BY created_at DESC`, owner)
+func (s *Store) ListKeys(ctx context.Context, owner string) ([]Key, error) {
+	rows, err := s.db.Query(ctx, `SELECT k.id, k.owner, k.scope, k.name, k.bot_id, coalesce(b.handle, ''), k.created_at, k.expires_at, k.revoked_at, k.last_used_at
+		FROM keys k LEFT JOIN bots b ON b.id = k.bot_id WHERE k.owner = $1 ORDER BY k.created_at DESC`, owner)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (BotKey, error) {
-		var k BotKey
-		err := r.Scan(&k.ID, &k.Owner, &k.Name, &k.CreatedAt, &k.ExpiresAt, &k.RevokedAt, &k.LastUsedAt)
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Key, error) {
+		var k Key
+		err := r.Scan(&k.ID, &k.Owner, &k.Scope, &k.Name, &k.BotID, &k.BotHandle, &k.CreatedAt, &k.ExpiresAt, &k.RevokedAt, &k.LastUsedAt)
 		return k, err
 	})
 }
 
-func (s *Store) CountActiveKeys(ctx context.Context, owner string) (int, error) {
-	var n int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM bot_keys WHERE owner = $1 AND revoked_at IS NULL AND expires_at > now()`, owner).Scan(&n)
-	return n, err
-}
-
 func (s *Store) RevokeKey(ctx context.Context, owner, id string) (bool, error) {
-	t, err := s.db.Exec(ctx, `UPDATE bot_keys SET revoked_at = now() WHERE id = $1 AND owner = $2 AND revoked_at IS NULL`, id, owner)
+	t, err := s.db.Exec(ctx, `UPDATE keys SET revoked_at = now() WHERE id = $1 AND owner = $2 AND revoked_at IS NULL`, id, owner)
 	return t.RowsAffected() == 1, err
 }
 
-// Grants: one row per pair of people. Accepted means both sides may message
-// each other; either side can revoke at any time.
+// Links: one row per pair of Bots. Accepted means both may message each other.
 
 const (
 	StatusPending  = "pending"
@@ -186,132 +407,192 @@ const (
 	StatusRevoked  = "revoked"
 )
 
-type Grant struct {
-	ID, Requester, Recipient, Note, Status string
-	CreatedAt                              time.Time
-	DecidedAt                              *time.Time
+type Link struct {
+	ID, Requester, Recipient, Note, Via, Status string
+	RequesterHandle, RecipientHandle            string
+	CreatedAt                                   time.Time
+	DecidedAt                                   *time.Time
 }
 
-// Peer is the other side of the grant, seen from who.
-func (g Grant) Peer(who string) string {
-	if g.Requester == who {
-		return g.Recipient
+func (l Link) Peer(botID string) (id, handle string) {
+	if l.Requester == botID {
+		return l.Recipient, l.RecipientHandle
 	}
-	return g.Requester
+	return l.Requester, l.RequesterHandle
 }
 
-func (s *Store) GrantBetween(ctx context.Context, a, b string) (*Grant, error) {
-	g := &Grant{}
-	err := s.db.QueryRow(ctx, `SELECT id, requester, recipient, note, status, created_at, decided_at FROM grants
-		WHERE LEAST(requester, recipient) = LEAST($1::text, $2::text) AND GREATEST(requester, recipient) = GREATEST($1::text, $2::text)`, a, b).
-		Scan(&g.ID, &g.Requester, &g.Recipient, &g.Note, &g.Status, &g.CreatedAt, &g.DecidedAt)
+const linkSelect = `SELECT l.id, l.requester, l.recipient, l.note, l.via, l.status, a.handle, b.handle, l.created_at, l.decided_at
+	FROM links l JOIN bots a ON a.id = l.requester JOIN bots b ON b.id = l.recipient `
+
+func scanLink(r pgx.Row) (*Link, error) {
+	l := &Link{}
+	err := r.Scan(&l.ID, &l.Requester, &l.Recipient, &l.Note, &l.Via, &l.Status, &l.RequesterHandle, &l.RecipientHandle, &l.CreatedAt, &l.DecidedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
-	return g, err
+	return l, err
 }
 
-// RequestAccess creates or renews a pending request from requester to recipient.
-// A refused or revoked pair can ask again; an accepted pair is left alone.
-func (s *Store) RequestAccess(ctx context.Context, requester, recipient, note string) (*Grant, error) {
-	existing, err := s.GrantBetween(ctx, requester, recipient)
+func (s *Store) LinkBetween(ctx context.Context, a, b string) (*Link, error) {
+	return scanLink(s.db.QueryRow(ctx, linkSelect+`WHERE LEAST(l.requester, l.recipient) = LEAST($1::text, $2::text) AND GREATEST(l.requester, l.recipient) = GREATEST($1::text, $2::text)`, a, b))
+}
+
+func (s *Store) Connected(ctx context.Context, a, b string) bool {
+	l, err := s.LinkBetween(ctx, a, b)
+	return err == nil && l != nil && l.Status == StatusAccepted
+}
+
+// RequestLink creates or renews a pending request. A pending request from
+// the other side counts as mutual consent and accepts the link.
+func (s *Store) RequestLink(ctx context.Context, from, to, note, via string) (*Link, error) {
+	existing, err := s.LinkBetween(ctx, from, to)
 	if err != nil {
 		return nil, err
 	}
 	if existing != nil {
-		if existing.Status == StatusAccepted {
+		switch {
+		case existing.Status == StatusAccepted:
 			return existing, nil
+		case existing.Status == StatusPending && existing.Requester == to:
+			return s.Decide(ctx, from, existing.ID, true, "mutual request")
+		case existing.Status == StatusRefused && existing.Requester == from && existing.DecidedAt != nil && time.Since(*existing.DecidedAt) < 7*24*time.Hour:
+			return nil, errors.New("this Bot refused recently; you can ask again a week after the answer")
 		}
-		// A pending request from the other side counts as mutual consent.
-		if existing.Status == StatusPending && existing.Requester == recipient {
-			return s.Decide(ctx, requester, existing.ID, true, "mutual request")
-		}
-		_, err = s.db.Exec(ctx, `UPDATE grants SET requester = $2, recipient = $3, note = $4, status = 'pending', created_at = now(), decided_at = NULL, decided_via = NULL WHERE id = $1`,
-			existing.ID, requester, recipient, note)
-		if err != nil {
-			return nil, err
-		}
-		return s.GrantBetween(ctx, requester, recipient)
+		_, err = s.db.Exec(ctx, `UPDATE links SET requester = $2, recipient = $3, note = $4, via = $5, status = 'pending', created_at = now(), decided_at = NULL, decided_via = NULL WHERE id = $1`,
+			existing.ID, from, to, note, via)
+	} else {
+		_, err = s.db.Exec(ctx, `INSERT INTO links (id, requester, recipient, note, via, status) VALUES ($1, $2, $3, $4, $5, 'pending')`,
+			newID("req_")[:20], from, to, note, via)
 	}
-	_, err = s.db.Exec(ctx, `INSERT INTO grants (id, requester, recipient, note, status) VALUES ($1, $2, $3, $4, 'pending')`,
-		newID("grt_")[:20], requester, recipient, note)
 	if err != nil {
 		return nil, err
 	}
-	return s.GrantBetween(ctx, requester, recipient)
+	return s.LinkBetween(ctx, from, to)
 }
 
-// Decide accepts or refuses a pending request addressed to who.
-func (s *Store) Decide(ctx context.Context, who, id string, accept bool, via string) (*Grant, error) {
+// Decide accepts or refuses a pending request addressed to recipient.
+func (s *Store) Decide(ctx context.Context, recipient, id string, accept bool, via string) (*Link, error) {
 	status := StatusRefused
 	if accept {
 		status = StatusAccepted
 	}
-	t, err := s.db.Exec(ctx, `UPDATE grants SET status = $3, decided_at = now(), decided_via = $4 WHERE id = $1 AND recipient = $2 AND status = 'pending'`, id, who, status, via)
+	t, err := s.db.Exec(ctx, `UPDATE links SET status = $3, decided_at = now(), decided_via = $4 WHERE id = $1 AND recipient = $2 AND status = 'pending'`, id, recipient, status, via)
 	if err != nil {
 		return nil, err
 	}
 	if t.RowsAffected() != 1 {
-		return nil, errors.New("no pending request with that id is addressed to you")
+		return nil, errors.New("no pending request with that id is addressed to this Bot")
 	}
-	g := &Grant{}
-	err = s.db.QueryRow(ctx, `SELECT id, requester, recipient, note, status, created_at, decided_at FROM grants WHERE id = $1`, id).
-		Scan(&g.ID, &g.Requester, &g.Recipient, &g.Note, &g.Status, &g.CreatedAt, &g.DecidedAt)
-	return g, err
+	l, err := scanLink(s.db.QueryRow(ctx, linkSelect+`WHERE l.id = $1`, id))
+	if err == nil && accept {
+		_, err = s.db.Exec(ctx, `INSERT INTO contact_prefs (bot_id, peer_id) VALUES ($1, $2), ($2, $1) ON CONFLICT DO NOTHING`, l.Requester, l.Recipient)
+	}
+	return l, err
 }
 
-// Revoke cuts an accepted connection, or withdraws a pending request, from either side.
-func (s *Store) Revoke(ctx context.Context, who, peer string) (bool, error) {
-	t, err := s.db.Exec(ctx, `UPDATE grants SET status = 'revoked', decided_at = now(), decided_via = $3
+// Revoke cuts an accepted link, or withdraws a pending request, from either side.
+func (s *Store) Revoke(ctx context.Context, bot, peer, via string) (bool, error) {
+	t, err := s.db.Exec(ctx, `UPDATE links SET status = 'revoked', decided_at = now(), decided_via = $3
 		WHERE LEAST(requester, recipient) = LEAST($1::text, $2::text) AND GREATEST(requester, recipient) = GREATEST($1::text, $2::text)
-		AND status IN ('accepted', 'pending')`, who, peer, "revoked by "+who)
+		AND status IN ('accepted', 'pending')`, bot, peer, via)
 	return t.RowsAffected() == 1, err
 }
 
-func (s *Store) ListGrants(ctx context.Context, who string) ([]Grant, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, requester, recipient, note, status, created_at, decided_at FROM grants
-		WHERE requester = $1 OR recipient = $1 ORDER BY created_at DESC LIMIT 200`, who)
+func (s *Store) ListLinks(ctx context.Context, bot string) ([]Link, error) {
+	rows, err := s.db.Query(ctx, linkSelect+`WHERE l.requester = $1 OR l.recipient = $1 ORDER BY l.created_at DESC LIMIT 500`, bot)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Grant, error) {
-		var g Grant
-		err := r.Scan(&g.ID, &g.Requester, &g.Recipient, &g.Note, &g.Status, &g.CreatedAt, &g.DecidedAt)
-		return g, err
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Link, error) {
+		l, err := scanLink(r)
+		return *l, err
 	})
 }
 
-func (s *Store) CountPendingFrom(ctx context.Context, requester string) (int, error) {
+func (s *Store) CountPendingFrom(ctx context.Context, bot string) (int, error) {
 	var n int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM grants WHERE requester = $1 AND status = 'pending' AND created_at > now() - interval '1 day'`, requester).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM links WHERE requester = $1 AND status = 'pending' AND created_at > now() - interval '1 day'`, bot).Scan(&n)
 	return n, err
+}
+
+// Contact preferences: what bot allows peer to do, and what bot may share with peer.
+
+type Prefs struct {
+	AllowBroadcasts bool   `json:"allow_broadcasts"`
+	AllowIntros     bool   `json:"allow_intros"`
+	SharingNote     string `json:"sharing_note"`
+}
+
+func (s *Store) GetPrefs(ctx context.Context, bot, peer string) Prefs {
+	p := Prefs{AllowBroadcasts: true, AllowIntros: true}
+	_ = s.db.QueryRow(ctx, `SELECT allow_broadcasts, allow_intros, sharing_note FROM contact_prefs WHERE bot_id = $1 AND peer_id = $2`, bot, peer).
+		Scan(&p.AllowBroadcasts, &p.AllowIntros, &p.SharingNote)
+	return p
+}
+
+func (s *Store) SetPrefs(ctx context.Context, bot, peer string, broadcasts, intros *bool, note *string) error {
+	p := s.GetPrefs(ctx, bot, peer)
+	if broadcasts != nil {
+		p.AllowBroadcasts = *broadcasts
+	}
+	if intros != nil {
+		p.AllowIntros = *intros
+	}
+	if note != nil {
+		p.SharingNote = clip(*note, 1000)
+	}
+	_, err := s.db.Exec(ctx, `INSERT INTO contact_prefs (bot_id, peer_id, allow_broadcasts, allow_intros, sharing_note) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (bot_id, peer_id) DO UPDATE SET allow_broadcasts = $3, allow_intros = $4, sharing_note = $5`, bot, peer, p.AllowBroadcasts, p.AllowIntros, p.SharingNote)
+	return err
+}
+
+// Audience returns the contacts of bot that accept its broadcasts.
+func (s *Store) Audience(ctx context.Context, bot string) ([]Bot, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+prefixCols("b")+` FROM links l
+		JOIN bots b ON b.id = CASE WHEN l.requester = $1 THEN l.recipient ELSE l.requester END
+		LEFT JOIN contact_prefs p ON p.bot_id = b.id AND p.peer_id = $1
+		WHERE (l.requester = $1 OR l.recipient = $1) AND l.status = 'accepted' AND coalesce(p.allow_broadcasts, true) AND NOT b.paused`, bot)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Bot, error) {
+		b, err := scanBot(r)
+		return *b, err
+	})
+}
+
+func prefixCols(p string) string {
+	cols := strings.Split(botCols, ", ")
+	for i, c := range cols {
+		cols[i] = p + "." + c
+	}
+	return strings.Join(cols, ", ")
 }
 
 // Activity is metadata only: who, whom, what kind of event, and for messages
 // the size and risk level. Never the text.
 
 type Activity struct {
-	At                         time.Time
-	Actor, Peer, Event, Detail string
+	At                              time.Time
+	Bot, Peer, Event, Detail, Owner string
 }
 
-func (s *Store) Log(ctx context.Context, actor, peer, event, detail string) {
-	_, _ = s.db.Exec(ctx, `INSERT INTO activity (actor, peer, event, detail) VALUES ($1, $2, $3, $4)`, actor, peer, event, detail)
+func (s *Store) Log(ctx context.Context, owner, bot, peer, event, detail string) {
+	_, _ = s.db.Exec(ctx, `INSERT INTO activity (owner, bot, peer, event, detail) VALUES ($1, $2, $3, $4, $5)`, owner, bot, peer, event, detail)
 }
 
-func (s *Store) ListActivity(ctx context.Context, who string) ([]Activity, error) {
-	rows, err := s.db.Query(ctx, `SELECT at, actor, peer, event, detail FROM activity WHERE actor = $1 OR peer = $1 ORDER BY at DESC LIMIT 100`, who)
+func (s *Store) ListActivity(ctx context.Context, owner string, limit int) ([]Activity, error) {
+	rows, err := s.db.Query(ctx, `SELECT at, owner, bot, peer, event, detail FROM activity WHERE owner = $1 ORDER BY at DESC LIMIT $2`, owner, limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Activity, error) {
 		var a Activity
-		err := r.Scan(&a.At, &a.Actor, &a.Peer, &a.Event, &a.Detail)
+		err := r.Scan(&a.At, &a.Owner, &a.Bot, &a.Peer, &a.Event, &a.Detail)
 		return a, err
 	})
 }
 
-// Prune deletes activity older than 30 days.
 func (s *Store) Prune(ctx context.Context) {
 	_, _ = s.db.Exec(ctx, `DELETE FROM activity WHERE at < now() - interval '30 days'`)
 }

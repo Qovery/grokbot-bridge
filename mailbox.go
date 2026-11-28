@@ -21,15 +21,21 @@ import (
 
 // Message is one note in transit.
 type Message struct {
-	ID        string     `json:"id"`
-	From      string     `json:"from"`
-	To        string     `json:"-"`
-	Text      string     `json:"text"`
-	ReplyTo   string     `json:"reply_to,omitempty"`
-	WantReply bool       `json:"expects_reply"`
-	SentAt    time.Time  `json:"sent_at"`
-	ExpiresAt time.Time  `json:"expires_at"`
-	Scan      ScanResult `json:"bridge_scan"`
+	ID         string
+	Kind       string // message | ask | answer | notice
+	From       string // bot id
+	FromHandle string
+	To         string // bot id
+	Text       string
+	ReplyTo    string
+	WantReply  bool
+	AskID      string
+	AskMode    string
+	CanHelp    bool
+	SentAt     time.Time
+	ExpiresAt  time.Time
+	Scan       ScanResult
+	Judge      *Verdict
 }
 
 var (
@@ -144,6 +150,21 @@ func (m *Mailbox) DropBetween(a, b string) {
 			}
 		}
 		m.queues[pair[1]] = kept
+	}
+}
+
+// DropAsk removes undelivered copies of a network ask, except for keep.
+func (m *Mailbox) DropAsk(askID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for who, q := range m.queues {
+		kept := q[:0]
+		for _, msg := range q {
+			if !(msg.Kind == "ask" && msg.AskID == askID) {
+				kept = append(kept, msg)
+			}
+		}
+		m.queues[who] = kept
 	}
 }
 

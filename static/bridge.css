@@ -462,3 +462,10 @@ form.inline { display: inline; margin: 0; }
 .ocards .more { margin-top: 20px; }
 #use-cases { padding-top: 64px; }
 @media (max-width: 640px) { .hl-visual { padding: 24px 12px; min-height: 0; } .ui-row { padding: 12px 14px; } .ui-head { padding: 12px 14px; } }
+
+/* Signed-in: Bot cards */
+.bot-card h3 { margin: 20px 0 8px; font: 500 14px var(--f-body); }
+.bot-head { display: flex; align-items: center; gap: 12px; }
+.bot-head h2 { margin: 0 !important; font: 500 18px/24px var(--f-body) !important; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.page .card .term pre { font-size: 12.5px; }

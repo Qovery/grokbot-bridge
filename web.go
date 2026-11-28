@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log"
@@ -32,7 +33,7 @@ var funcs = template.FuncMap{
 		}
 		return ""
 	},
-	"active": func(k BotKey) bool { return k.Active(time.Now()) },
+	"active": func(k Key) bool { return k.Active(time.Now()) },
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -72,11 +73,11 @@ func (a *App) routes() http.Handler {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
-		if err := a.store.UpsertUser(r.Context(), email, sub); err != nil {
+		if err := a.store.UpsertAccount(r.Context(), email, sub); err != nil {
 			http.Error(w, "could not save your account", 500)
 			return
 		}
-		a.store.Log(r.Context(), email, "", "signed_in", "")
+		a.store.Log(r.Context(), email, "", "", "signed_in", "")
 		http.Redirect(w, r, next, http.StatusFound)
 	})
 	mux.HandleFunc("GET /logout", a.auth.Logout)
@@ -94,11 +95,17 @@ func (a *App) render(w http.ResponseWriter, name string, data any) {
 	}
 }
 
-type grantView struct {
-	Grant
-	Peer string
-	Note string
-	Scan ScanResult
+type linkView struct {
+	Link
+	PeerHandle string
+	Note       string
+	Scan       ScanResult
+}
+
+type botView struct {
+	Bot
+	Incoming, Contacts, Outgoing []linkView
+	Waiting                      int
 }
 
 func (a *App) page(w http.ResponseWriter, r *http.Request) {
@@ -108,34 +115,41 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	user, err := a.store.GetUser(ctx, s.Email)
-	if err != nil || user == nil {
-		http.Redirect(w, r, "/login?next=/app", http.StatusFound)
+	bots, err := a.store.ListBots(ctx, s.Email)
+	if err != nil {
+		http.Error(w, "could not load your Bots", 500)
 		return
 	}
-	keys, _ := a.store.ListKeys(ctx, s.Email)
-	grants, _ := a.store.ListGrants(ctx, s.Email)
-	activity, _ := a.store.ListActivity(ctx, s.Email)
-	var contacts, incoming, outgoing, past []grantView
-	for _, g := range grants {
-		note, scan := Scan(g.Note)
-		v := grantView{Grant: g, Peer: g.Peer(s.Email), Note: note, Scan: scan}
-		switch {
-		case g.Status == StatusAccepted:
-			contacts = append(contacts, v)
-		case g.Status == StatusPending && g.Recipient == s.Email:
-			incoming = append(incoming, v)
-		case g.Status == StatusPending:
-			outgoing = append(outgoing, v)
-		default:
-			past = append(past, v)
+	views := make([]botView, 0, len(bots))
+	for _, b := range bots {
+		v := botView{Bot: b, Waiting: a.bridge.mail.Pending(b.ID)}
+		links, _ := a.store.ListLinks(ctx, b.ID)
+		for _, l := range links {
+			_, ph := l.Peer(b.ID)
+			note, scan := Scan(l.Note)
+			lv := linkView{Link: l, PeerHandle: ph, Note: note, Scan: scan}
+			switch {
+			case l.Status == StatusAccepted:
+				v.Contacts = append(v.Contacts, lv)
+			case l.Status == StatusPending && l.Recipient == b.ID:
+				v.Incoming = append(v.Incoming, lv)
+			case l.Status == StatusPending:
+				v.Outgoing = append(v.Outgoing, lv)
+			}
 		}
+		views = append(views, v)
+	}
+	keys, _ := a.store.ListKeys(ctx, s.Email)
+	activity, _ := a.store.ListActivity(ctx, s.Email, 60)
+	held := a.bridge.net.HeldFor(s.Email)
+	heldViews := make([]map[string]any, 0, len(held))
+	for _, h := range held {
+		heldViews = append(heldViews, map[string]any{"ID": h.ID, "Direction": h.Direction, "From": h.Msg.FromHandle, "To": h.ToHandle, "Text": h.Msg.Text, "Reason": h.Verdict.Reason, "Categories": strings.Join(h.Verdict.Categories, ", ")})
 	}
 	a.render(w, "app.html", map[string]any{
-		"Me": s.Email, "CSRF": s.CSRF, "User": user, "Keys": keys, "Contacts": contacts, "Incoming": incoming,
-		"Outgoing": outgoing, "Past": past, "Activity": activity, "Waiting": a.bridge.mail.Pending(s.Email),
-		"Flash": takeFlash(w, r, flashCookie), "Base": a.base,
-		"NewKeyValue": takeFlash(w, r, keyFlashCookie), "TTLHours": int(a.bridge.ttl.Hours()),
+		"Me": s.Email, "CSRF": s.CSRF, "Bots": views, "Keys": keys, "Activity": activity, "Held": heldViews,
+		"Flash": takeFlash(w, r, flashCookie), "Base": a.base, "NewKeyValue": takeFlash(w, r, keyFlashCookie),
+		"TTLHours": int(a.bridge.ttl.Hours()), "JudgeOn": a.bridge.judge.Enabled(),
 	})
 }
 
@@ -173,69 +187,83 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		setFlash(w, flashCookie, msg)
 		http.Redirect(w, r, "/app", http.StatusSeeOther)
 	}
+	owned := func(ref string) *Bot {
+		bot, err := a.store.OwnedBot(ctx, me, ref)
+		if err != nil {
+			back(err.Error())
+			return nil
+		}
+		return bot
+	}
 	switch r.PathValue("action") {
-	case "keys":
-		name := strings.TrimSpace(r.PostFormValue("name"))
-		if name == "" || len(name) > 60 {
-			back("Give the key a name of up to 60 characters.")
+	case "bots":
+		bot, err := a.store.CreateBot(ctx, me, r.PostFormValue("handle"), r.PostFormValue("name"))
+		if err != nil {
+			back(err.Error())
 			return
+		}
+		a.store.Log(ctx, me, bot.Handle, "", "bot_created", "website")
+		back("@" + bot.Handle + " is ready. Create a key for it below.")
+	case "keys":
+		botID := ""
+		if ref := r.PostFormValue("bot"); ref != "" {
+			bot := owned(ref)
+			if bot == nil {
+				return
+			}
+			botID = bot.ID
 		}
 		days, _ := strconv.Atoi(r.PostFormValue("days"))
-		if days != 7 && days != 30 && days != 90 {
-			days = 30
+		name := strings.TrimSpace(r.PostFormValue("name"))
+		if name == "" {
+			name = map[bool]string{true: "Admin", false: "Grok Bot"}[botID == ""]
 		}
-		if n, _ := a.store.CountActiveKeys(ctx, me); n >= 5 {
-			back("You already have 5 active keys. Revoke one first.")
-			return
-		}
-		key, err := a.store.CreateKey(ctx, me, name, days)
+		key, err := a.store.CreateKey(ctx, me, botID, name, days)
 		if err != nil {
-			back("Could not create the key.")
+			back(err.Error())
 			return
 		}
-		a.store.Log(ctx, me, "", "key_created", name)
+		a.store.Log(ctx, me, "", "", "key_created", name+" (website)")
 		setFlash(w, keyFlashCookie, key)
 		http.Redirect(w, r, "/app#keys", http.StatusSeeOther)
 		return
 	case "keys-revoke":
 		if ok, _ := a.store.RevokeKey(ctx, me, r.PostFormValue("id")); ok {
-			a.store.Log(ctx, me, "", "key_revoked", r.PostFormValue("id"))
+			a.store.Log(ctx, me, "", "", "key_revoked", r.PostFormValue("id"))
 		}
-		back("Key revoked. Any bot using it is cut off now.")
-	case "request":
-		if _, err := a.bridge.requestAccess(ctx, me, r.PostFormValue("email"), r.PostFormValue("note"), "website"); err != nil {
-			back(err.Error())
+		back("Key revoked. Anything using it is cut off now.")
+	case "decide":
+		bot := owned(r.PostFormValue("bot"))
+		if bot == nil {
 			return
 		}
-		back("Request sent. They will see it on the bridge and through their bot.")
-	case "decide":
-		accept := r.PostFormValue("accept") == "1"
-		g, err := a.store.Decide(ctx, me, r.PostFormValue("id"), accept, "website")
+		l, err := a.store.Decide(ctx, bot.ID, r.PostFormValue("id"), r.PostFormValue("accept") == "1", "website")
 		if err != nil {
 			back(err.Error())
 			return
 		}
-		a.store.Log(ctx, me, g.Requester, "access_"+g.Status, "via website")
-		back("Done: " + g.Status + ".")
-	case "revoke":
-		peer := normEmail(r.PostFormValue("email"))
-		if ok, _ := a.store.Revoke(ctx, me, peer); ok {
-			a.bridge.mail.DropBetween(me, peer)
-			a.store.Log(ctx, me, peer, "access_revoked", "via website")
-		}
-		back("Connection cut. Undelivered messages between you were dropped.")
-	case "settings":
-		botCan := r.PostFormValue("bot_can_decide") == "on"
-		paused := r.PostFormValue("paused") == "on"
-		if err := a.store.SetSettings(ctx, me, botCan, paused); err != nil {
-			back("Could not save.")
+		a.bridge.logPair(ctx, bot, l.Requester, "contact_"+l.Status, "website")
+		back("@" + l.RequesterHandle + ": " + l.Status + ".")
+	case "remove":
+		bot := owned(r.PostFormValue("bot"))
+		if bot == nil {
 			return
 		}
-		if paused {
-			a.bridge.mail.DropFor(me)
+		peer, _ := a.store.BotByHandle(ctx, r.PostFormValue("peer"))
+		if peer != nil {
+			if ok, _ := a.store.Revoke(ctx, bot.ID, peer.ID, "website"); ok {
+				a.bridge.mail.DropBetween(bot.ID, peer.ID)
+				a.bridge.logPair(ctx, bot, peer.ID, "contact_removed", "website")
+			}
 		}
-		a.store.Log(ctx, me, "", "settings_changed", "bot_can_accept="+strconv.FormatBool(botCan)+" paused="+strconv.FormatBool(paused))
-		back("Settings saved.")
+		back("Contact removed. Undelivered messages between you were dropped.")
+	case "held":
+		res, err := a.bridge.releaseHeld(ctx, me, r.PostFormValue("id"), r.PostFormValue("deliver") == "1", "website")
+		if err != nil {
+			back(err.Error())
+			return
+		}
+		back("Held message " + fmt.Sprint(res["status"]) + ".")
 	default:
 		http.NotFound(w, r)
 	}

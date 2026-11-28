@@ -44,7 +44,7 @@ func main() {
 	}
 	ttlMin, _ := strconv.Atoi(env("MESSAGE_TTL_MINUTES", "1440"))
 	auth := &AuthConfig{
-		Domain: env("AUTH0_DOMAIN", ""), ClientID: env("AUTH0_CLIENT_ID", ""), Audience: env("AUTH0_AUDIENCE", ""),
+		Domain: env("AUTH0_DOMAIN", ""), ClientID: env("AUTH0_CLIENT_ID", ""), ClientSecret: env("AUTH0_CLIENT_SECRET", ""), Audience: env("AUTH0_AUDIENCE", ""),
 		BaseURL: base, Secret: []byte(secret), AllowedDomains: domains,
 	}
 
@@ -74,7 +74,8 @@ func main() {
 	ttl := time.Duration(ttlMin) * time.Minute
 	app := &App{
 		auth: auth, store: store, tpl: tpl, base: base,
-		bridge: &Bridge{store: store, mail: NewMailbox(ttl, 200, 120), ttl: ttl, allowedDomains: domains},
+		bridge: &Bridge{store: store, mail: NewMailbox(ttl, 200, 120), net: NewNetwork(ttl), ttl: ttl, allowedDomains: domains,
+			judge: NewJudge(env("ANTHROPIC_API_KEY", ""), env("JUDGE_MODEL", "claude-opus-5"))},
 	}
 
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 60 * time.Second}
