@@ -1,4 +1,4 @@
-/* Grokbot Bridge: the www.qovery.com design layer (tokens, type, buttons,
+/* Bridge for Grok Bot: the www.qovery.com design layer (tokens, type, buttons,
    cards, dark enterprise hero, closing CTA), as used on the hackathon site. */
 @font-face { font-family: "ReplicaLL"; src: url(/assets/fonts/ReplicaLL-Regular.woff2) format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "ReplicaLL"; src: url(/assets/fonts/ReplicaLL-Light.woff2) format("woff2"); font-weight: 300; font-display: swap; }

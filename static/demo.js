@@ -1,4 +1,4 @@
-/* Grokbot Bridge live demo: two Grok Bot accounts and the bridge between them.
+/* Bridge for Grok Bot live demo: two Grok Bot accounts and the bridge between them.
    Same behaviour as the qovery.com home hero showcase: one scenario per tab,
    a progress fill on the active tab, autoplay only while the demo is on screen
    and the page is visible, picking a tab restarts that scenario, and reduced
@@ -217,7 +217,7 @@
       bot(esc(step.text), 'gb-b')
       if (step.revoke) { bridge.classList.add('cut'); addLog('Connection revoked', 'bad') }
     } else if (step.kind === 'send') {
-      bot(esc(step.text) + '<div class="gb-via"><img src="/assets/logos/qovery-mark-purple.svg" alt="">Grokbot Bridge · to ' + (step.ask ? step.ask + ' contacts' : esc(peer.owner) + "'s " + botLabel(peer)) + '</div>', 'gb-b')
+      bot(esc(step.text) + '<div class="gb-via"><img src="/assets/logos/qovery-mark-purple.svg" alt="">Bridge for Grok Bot · to ' + (step.ask ? step.ask + ' contacts' : esc(peer.owner) + "'s " + botLabel(peer)) + '</div>', 'gb-b')
       fly(step.side)
       if (step.ask) addLog('Anycast ask to ' + step.ask + ' contacts')
       else addLog('Sender verified: ' + me.owner)
