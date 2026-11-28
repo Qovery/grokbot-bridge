@@ -469,3 +469,5 @@ form.inline { display: inline; margin: 0; }
 .bot-head h2 { margin: 0 !important; font: 500 18px/24px var(--f-body) !important; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 .page .card .term pre { font-size: 12.5px; }
+.linkbtn { border: 0; background: none; padding: 0 0 0 4px; color: var(--w-brand); font: inherit; cursor: pointer; text-decoration: underline; }
+.ui-note { font-style: italic; }

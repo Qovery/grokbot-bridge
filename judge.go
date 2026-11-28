@@ -60,7 +60,7 @@ func NewJudge(apiKey, model string) Judge {
 		return noJudge{}
 	}
 	if model == "" {
-		model = "claude-opus-5"
+		model = "claude-opus-5-5"
 	}
 	return &claudeJudge{client: anthropic.NewClient(option.WithAPIKey(apiKey), option.WithMaxRetries(1)), model: model}
 }

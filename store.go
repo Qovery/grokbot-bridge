@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS bots (
   paused BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS invitations TEXT NOT NULL DEFAULT 'everyone';
 CREATE TABLE IF NOT EXISTS keys (
   id TEXT PRIMARY KEY,
   owner TEXT NOT NULL REFERENCES accounts(email),
@@ -85,6 +86,12 @@ CREATE TABLE IF NOT EXISTS contact_prefs (
   allow_intros BOOLEAN NOT NULL DEFAULT true,
   sharing_note TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (bot_id, peer_id)
+);
+CREATE TABLE IF NOT EXISTS blocks (
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  blocked_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (bot_id, blocked_id)
 );
 CREATE TABLE IF NOT EXISTS activity (
   id BIGSERIAL PRIMARY KEY,
@@ -123,14 +130,15 @@ type Bot struct {
 	ID, Owner, Handle, DisplayName, Bio    string
 	Discoverable, FindableByEmail, Paused bool
 	AcceptMode, JudgeMode, SharingRules   string
+	Invitations                           string // everyone | email | nobody
 	CreatedAt                             time.Time
 }
 
-const botCols = `id, owner, handle, display_name, bio, discoverable, findable_by_email, accept_mode, judge_mode, sharing_rules, paused, created_at`
+const botCols = `id, owner, handle, display_name, bio, discoverable, findable_by_email, accept_mode, judge_mode, sharing_rules, paused, invitations, created_at`
 
 func scanBot(r pgx.Row) (*Bot, error) {
 	b := &Bot{}
-	err := r.Scan(&b.ID, &b.Owner, &b.Handle, &b.DisplayName, &b.Bio, &b.Discoverable, &b.FindableByEmail, &b.AcceptMode, &b.JudgeMode, &b.SharingRules, &b.Paused, &b.CreatedAt)
+	err := r.Scan(&b.ID, &b.Owner, &b.Handle, &b.DisplayName, &b.Bio, &b.Discoverable, &b.FindableByEmail, &b.AcceptMode, &b.JudgeMode, &b.SharingRules, &b.Paused, &b.Invitations, &b.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -208,7 +216,22 @@ func (s *Store) ListBots(ctx context.Context, owner string) ([]Bot, error) {
 // FindBots searches the directory: an exact handle always resolves; a prefix
 // or name search only returns Bots that chose to be listed; an email only
 // returns the Bots its owner made findable by email.
-func (s *Store) FindBots(ctx context.Context, q string) ([]Bot, error) {
+func (s *Store) FindBots(ctx context.Context, viewer, q string) ([]Bot, error) {
+	found, err := s.findBots(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	// Bots closed to invitations, and Bots that blocked the viewer, stay hidden.
+	out := found[:0]
+	for _, b := range found {
+		if b.Invitations != "nobody" && !s.Blocked(ctx, b.ID, viewer) {
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) findBots(ctx context.Context, q string) ([]Bot, error) {
 	q = strings.TrimSpace(q)
 	var rows pgx.Rows
 	var err error
@@ -243,6 +266,7 @@ type BotSettings struct {
 	JudgeMode       *string `json:"judge_mode,omitempty"`
 	SharingRules    *string `json:"sharing_rules,omitempty"`
 	Paused          *bool   `json:"paused,omitempty"`
+	Invitations     *string `json:"invitations,omitempty"`
 }
 
 func (s *Store) UpdateBot(ctx context.Context, id string, u BotSettings) error {
@@ -251,6 +275,9 @@ func (s *Store) UpdateBot(ctx context.Context, id string, u BotSettings) error {
 	}
 	if u.JudgeMode != nil && *u.JudgeMode != "off" && *u.JudgeMode != "flag" && *u.JudgeMode != "hold" {
 		return errors.New(`judge_mode is "off", "flag" or "hold"`)
+	}
+	if u.Invitations != nil && *u.Invitations != "everyone" && *u.Invitations != "email" && *u.Invitations != "nobody" {
+		return errors.New(`invitations is "everyone", "email" (only people who know your email) or "nobody"`)
 	}
 	set := func(col string, v any) error {
 		_, err := s.db.Exec(ctx, `UPDATE bots SET `+col+` = $2 WHERE id = $1`, id, v)
@@ -269,6 +296,7 @@ func (s *Store) UpdateBot(ctx context.Context, id string, u BotSettings) error {
 		{"judge_mode", strp(u.JudgeMode, 10), u.JudgeMode != nil},
 		{"sharing_rules", strp(u.SharingRules, 4000), u.SharingRules != nil},
 		{"paused", boolp(u.Paused), u.Paused != nil},
+		{"invitations", strp(u.Invitations, 10), u.Invitations != nil},
 	}
 	for _, p := range pairs {
 		if p.ok {
@@ -405,6 +433,9 @@ const (
 	StatusAccepted = "accepted"
 	StatusRefused  = "refused"
 	StatusRevoked  = "revoked"
+	// LinkedIn-style: an ignored invitation still looks pending to its sender.
+	StatusIgnored   = "ignored"
+	StatusWithdrawn = "withdrawn"
 )
 
 type Link struct {
@@ -442,10 +473,22 @@ func (s *Store) Connected(ctx context.Context, a, b string) bool {
 	return err == nil && l != nil && l.Status == StatusAccepted
 }
 
-// RequestLink creates or renews a pending request. A pending request from
-// the other side counts as mutual consent and accepts the link.
-func (s *Store) RequestLink(ctx context.Context, from, to, note, via string) (*Link, error) {
-	existing, err := s.LinkBetween(ctx, from, to)
+// ErrNotInvitable is deliberately vague: a sender must not learn whether a
+// Bot blocked them, is closed to invitations, or does not exist.
+var ErrNotInvitable = errors.New("no Bot found that accepts your invitation; check the @handle")
+
+// Invite creates a pending invitation, with or without a note. byEmail is
+// true when the sender addressed the owner's email, which is what Bots set
+// to invitations=email require. A pending invitation from the other side
+// counts as mutual consent and connects the two Bots.
+func (s *Store) Invite(ctx context.Context, from string, to *Bot, note, via string, byEmail bool) (*Link, error) {
+	switch {
+	case s.Blocked(ctx, to.ID, from), to.Invitations == "nobody":
+		return nil, ErrNotInvitable
+	case to.Invitations == "email" && !byEmail:
+		return nil, errors.New("this Bot only accepts invitations from people who know its owner's email; invite by email instead")
+	}
+	existing, err := s.LinkBetween(ctx, from, to.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -453,26 +496,69 @@ func (s *Store) RequestLink(ctx context.Context, from, to, note, via string) (*L
 		switch {
 		case existing.Status == StatusAccepted:
 			return existing, nil
-		case existing.Status == StatusPending && existing.Requester == to:
-			return s.Decide(ctx, from, existing.ID, true, "mutual request")
-		case existing.Status == StatusRefused && existing.Requester == from && existing.DecidedAt != nil && time.Since(*existing.DecidedAt) < 7*24*time.Hour:
-			return nil, errors.New("this Bot refused recently; you can ask again a week after the answer")
+		case existing.Status == StatusPending && existing.Requester == to.ID:
+			return s.Decide(ctx, from, existing.ID, true, "mutual invitation")
+		case (existing.Status == StatusPending || existing.Status == StatusIgnored) && existing.Requester == from:
+			existing.Status = StatusPending // an ignored invitation stays "pending" for its sender
+			return existing, errors.New("you already invited this Bot; you can withdraw the invitation")
+		case existing.Status == StatusWithdrawn && existing.Requester == from && existing.DecidedAt != nil && time.Since(*existing.DecidedAt) < 21*24*time.Hour:
+			return nil, errors.New("you withdrew this invitation recently; you can invite again three weeks after withdrawing")
 		}
 		_, err = s.db.Exec(ctx, `UPDATE links SET requester = $2, recipient = $3, note = $4, via = $5, status = 'pending', created_at = now(), decided_at = NULL, decided_via = NULL WHERE id = $1`,
-			existing.ID, from, to, note, via)
+			existing.ID, from, to.ID, note, via)
 	} else {
 		_, err = s.db.Exec(ctx, `INSERT INTO links (id, requester, recipient, note, via, status) VALUES ($1, $2, $3, $4, $5, 'pending')`,
-			newID("req_")[:20], from, to, note, via)
+			newID("inv_")[:20], from, to.ID, note, via)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.LinkBetween(ctx, from, to)
+	return s.LinkBetween(ctx, from, to.ID)
 }
 
-// Decide accepts or refuses a pending request addressed to recipient.
+// Withdraw cancels an invitation the Bot sent, pending or ignored.
+func (s *Store) Withdraw(ctx context.Context, from, to string) (bool, error) {
+	t, err := s.db.Exec(ctx, `UPDATE links SET status = 'withdrawn', decided_at = now(), decided_via = 'withdrawn'
+		WHERE requester = $1 AND recipient = $2 AND status IN ('pending', 'ignored')`, from, to)
+	return t.RowsAffected() == 1, err
+}
+
+// Block stops peer from finding, inviting or messaging bot, and cuts any
+// link between them. The blocked Bot is not told.
+func (s *Store) Block(ctx context.Context, bot, peer string) error {
+	if _, err := s.db.Exec(ctx, `INSERT INTO blocks (bot_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, bot, peer); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(ctx, `UPDATE links SET status = 'revoked', decided_at = now(), decided_via = 'blocked'
+		WHERE LEAST(requester, recipient) = LEAST($1::text, $2::text) AND GREATEST(requester, recipient) = GREATEST($1::text, $2::text)
+		AND status IN ('accepted', 'pending', 'ignored')`, bot, peer)
+	return err
+}
+
+func (s *Store) Unblock(ctx context.Context, bot, peer string) (bool, error) {
+	t, err := s.db.Exec(ctx, `DELETE FROM blocks WHERE bot_id = $1 AND blocked_id = $2`, bot, peer)
+	return t.RowsAffected() == 1, err
+}
+
+// Blocked reports whether bot blocked peer.
+func (s *Store) Blocked(ctx context.Context, bot, peer string) bool {
+	var n int
+	_ = s.db.QueryRow(ctx, `SELECT count(*) FROM blocks WHERE bot_id = $1 AND blocked_id = $2`, bot, peer).Scan(&n)
+	return n > 0
+}
+
+func (s *Store) ListBlocked(ctx context.Context, bot string) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT b.handle FROM blocks k JOIN bots b ON b.id = k.blocked_id WHERE k.bot_id = $1 ORDER BY k.created_at DESC`, bot)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// Decide accepts or ignores a pending invitation addressed to recipient.
+// Ignoring is silent: the sender keeps seeing the invitation as pending.
 func (s *Store) Decide(ctx context.Context, recipient, id string, accept bool, via string) (*Link, error) {
-	status := StatusRefused
+	status := StatusIgnored
 	if accept {
 		status = StatusAccepted
 	}
@@ -481,7 +567,7 @@ func (s *Store) Decide(ctx context.Context, recipient, id string, accept bool, v
 		return nil, err
 	}
 	if t.RowsAffected() != 1 {
-		return nil, errors.New("no pending request with that id is addressed to this Bot")
+		return nil, errors.New("no pending invitation with that id is addressed to this Bot")
 	}
 	l, err := scanLink(s.db.QueryRow(ctx, linkSelect+`WHERE l.id = $1`, id))
 	if err == nil && accept {

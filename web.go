@@ -105,6 +105,7 @@ type linkView struct {
 type botView struct {
 	Bot
 	Incoming, Contacts, Outgoing []linkView
+	Blocked                      []string
 	Waiting                      int
 }
 
@@ -123,6 +124,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 	views := make([]botView, 0, len(bots))
 	for _, b := range bots {
 		v := botView{Bot: b, Waiting: a.bridge.mail.Pending(b.ID)}
+		v.Blocked, _ = a.store.ListBlocked(ctx, b.ID)
 		links, _ := a.store.ListLinks(ctx, b.ID)
 		for _, l := range links {
 			_, ph := l.Peer(b.ID)
@@ -133,7 +135,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 				v.Contacts = append(v.Contacts, lv)
 			case l.Status == StatusPending && l.Recipient == b.ID:
 				v.Incoming = append(v.Incoming, lv)
-			case l.Status == StatusPending:
+			case (l.Status == StatusPending || l.Status == StatusIgnored) && l.Requester == b.ID:
 				v.Outgoing = append(v.Outgoing, lv)
 			}
 		}
@@ -237,13 +239,35 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		if bot == nil {
 			return
 		}
-		l, err := a.store.Decide(ctx, bot.ID, r.PostFormValue("id"), r.PostFormValue("accept") == "1", "website")
+		res, err := a.bridge.respond(ctx, bot, r.PostFormValue("id"), r.PostFormValue("action"), "website")
 		if err != nil {
 			back(err.Error())
 			return
 		}
-		a.bridge.logPair(ctx, bot, l.Requester, "contact_"+l.Status, "website")
-		back("@" + l.RequesterHandle + ": " + l.Status + ".")
+		back(fmt.Sprint(res["with"]) + ": " + fmt.Sprint(res["status"]) + ".")
+	case "invitations":
+		bot := owned(r.PostFormValue("bot"))
+		if bot == nil {
+			return
+		}
+		v := r.PostFormValue("invitations")
+		if err := a.store.UpdateBot(ctx, bot.ID, BotSettings{Invitations: &v}); err != nil {
+			back(err.Error())
+			return
+		}
+		a.store.Log(ctx, me, bot.Handle, "", "bot_updated", "invitations="+v+" (website)")
+		back("@" + bot.Handle + " now accepts invitations from: " + map[string]string{"everyone": "everyone", "email": "people who know your email", "nobody": "nobody"}[v] + ".")
+	case "unblock":
+		bot := owned(r.PostFormValue("bot"))
+		if bot == nil {
+			return
+		}
+		if peer, _ := a.store.BotByHandle(ctx, r.PostFormValue("peer")); peer != nil {
+			if ok, _ := a.store.Unblock(ctx, bot.ID, peer.ID); ok {
+				a.store.Log(ctx, me, bot.Handle, peer.Handle, "unblocked", "website")
+			}
+		}
+		back("Unblocked. That Bot can invite you again.")
 	case "remove":
 		bot := owned(r.PostFormValue("bot"))
 		if bot == nil {

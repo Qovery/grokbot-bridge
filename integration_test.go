@@ -42,7 +42,7 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = st.db.Exec(ctx, `TRUNCATE accounts, bots, keys, links, contact_prefs, activity CASCADE`)
+	_, _ = st.db.Exec(ctx, `TRUNCATE accounts, bots, keys, links, contact_prefs, blocks, activity CASCADE`)
 	br := &Bridge{store: st, mail: NewMailbox(time.Hour, 50, 50), net: NewNetwork(time.Hour), judge: fakeJudge{}, ttl: time.Hour}
 	srv := httptest.NewServer(http.HandlerFunc(br.ServeMCP))
 	defer srv.Close()
@@ -85,7 +85,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 
 	// Accounts, Bots and keys. Each person signs in once, then works through MCP.
-	people := map[string]string{"romaric": "romaric@qovery.example", "morgan": "morgan@example.com", "priya": "priya@northwind.example", "sam": "sam@northwind.example"}
+	people := map[string]string{"romaric": "romaric@qovery.example", "morgan": "morgan@example.com", "priya": "priya@northwind.example", "sam": "sam@northwind.example", "eve": "eve@unknown.example"}
 	admin, bot := map[string]string{}, map[string]string{}
 	for who, email := range people {
 		if err := st.UpsertAccount(ctx, email, "auth0|"+who); err != nil {
@@ -119,13 +119,13 @@ func TestEndToEnd(t *testing.T) {
 	must(admin["morgan"], "update_bot", map[string]any{"bot": "morgan_cos", "findable_by_email": true})
 
 	// Contact by email; Morgan's Bot may not accept, Morgan's admin key can.
-	must(bot["romaric"], "request_contact", map[string]any{"to": "morgan@example.com", "note": "co-founder"})
-	reqs := must(admin["morgan"], "list_requests", nil)["requests"].([]any)
-	reqID := reqs[0].(map[string]any)["request_id"].(string)
-	if _, isErr := call(bot["morgan"], "respond_request", map[string]any{"request_id": reqID, "accept": true}); !isErr {
+	must(bot["romaric"], "send_invitation", map[string]any{"to": "morgan@example.com", "note": "co-founder"})
+	reqs := must(admin["morgan"], "list_invitations", nil)["invitations"].([]any)
+	reqID := reqs[0].(map[string]any)["invitation_id"].(string)
+	if _, isErr := call(bot["morgan"], "respond_invitation", map[string]any{"invitation_id": reqID, "action": "accept"}); !isErr {
 		t.Fatal("Bot accepted without accept_mode=bot")
 	}
-	must(admin["morgan"], "respond_request", map[string]any{"request_id": reqID, "accept": true})
+	must(admin["morgan"], "respond_invitation", map[string]any{"invitation_id": reqID, "action": "accept"})
 
 	// A plain message, delivered once.
 	must(bot["romaric"], "send_message", map[string]any{"to": "@morgan_cos", "text": "November invoices: AWS, Notion, Figma, Brevo?"})
@@ -161,9 +161,9 @@ func TestEndToEnd(t *testing.T) {
 
 	// Network: Romaric is connected to Morgan and Priya; Priya knows Sam.
 	connect := func(from, to string) {
-		must(bot[from], "request_contact", map[string]any{"to": "@" + to + "_cos"})
-		id := must(admin[to], "list_requests", nil)["requests"].([]any)[0].(map[string]any)["request_id"]
-		must(admin[to], "respond_request", map[string]any{"request_id": id, "accept": true})
+		must(bot[from], "send_invitation", map[string]any{"to": "@" + to + "_cos"})
+		id := must(admin[to], "list_invitations", nil)["invitations"].([]any)[0].(map[string]any)["invitation_id"]
+		must(admin[to], "respond_invitation", map[string]any{"invitation_id": id, "action": "accept"})
 	}
 	connect("romaric", "priya")
 	connect("priya", "sam")
@@ -191,11 +191,11 @@ func TestEndToEnd(t *testing.T) {
 
 	// Introduction: Priya introduces Romaric (who asked) to Sam (who accepts intros).
 	must(bot["priya"], "introduce", map[string]any{"from": "@romaric_cos", "to": "@sam_cos", "note": "Platform engineering"})
-	sreq := must(admin["sam"], "list_requests", nil)["requests"].([]any)
+	sreq := must(admin["sam"], "list_invitations", nil)["invitations"].([]any)
 	if len(sreq) != 1 || !strings.Contains(sreq[0].(map[string]any)["via"].(string), "introduced by @priya_cos") {
 		t.Fatalf("intro request: %v", sreq)
 	}
-	must(admin["sam"], "respond_request", map[string]any{"request_id": sreq[0].(map[string]any)["request_id"], "accept": true})
+	must(admin["sam"], "respond_invitation", map[string]any{"invitation_id": sreq[0].(map[string]any)["invitation_id"], "action": "accept"})
 	if out := must(bot["romaric"], "send_message", map[string]any{"to": "@sam_cos", "text": "Thanks for taking the call."}); out["status"] != "queued" {
 		t.Fatalf("after intro: %v", out)
 	}
@@ -213,6 +213,53 @@ func TestEndToEnd(t *testing.T) {
 		if it["kind"] == "message" {
 			t.Fatal("message delivered after removal")
 		}
+	}
+
+	// LinkedIn-style invitations, from a stranger.
+	// Ignore: silent, the invitation still looks pending to the sender, who can only withdraw.
+	must(bot["eve"], "send_invitation", map[string]any{"to": "@morgan_cos"}) // no note
+	inv := must(admin["morgan"], "list_invitations", nil)["invitations"].([]any)[0].(map[string]any)
+	if _, hasNote := inv["note_untrusted"]; hasNote {
+		t.Fatal("an invitation without a note shows a note")
+	}
+	must(admin["morgan"], "respond_invitation", map[string]any{"invitation_id": inv["invitation_id"], "action": "ignore"})
+	sent := must(bot["eve"], "list_contacts", nil)["invitations_sent"].([]any)
+	if len(sent) != 1 || sent[0].(map[string]any)["status"] != "pending" {
+		t.Fatalf("ignored invitation revealed to sender: %v", sent)
+	}
+	if _, isErr := call(bot["eve"], "send_invitation", map[string]any{"to": "@morgan_cos"}); !isErr {
+		t.Fatal("re-invited while the invitation was pending")
+	}
+	must(bot["eve"], "withdraw_invitation", map[string]any{"to": "@morgan_cos"})
+	if _, isErr := call(bot["eve"], "send_invitation", map[string]any{"to": "@morgan_cos"}); !isErr {
+		t.Fatal("re-invited right after withdrawing")
+	}
+
+	// Block: the blocked Bot can no longer find or invite, and is not told why.
+	must(bot["eve"], "send_invitation", map[string]any{"to": "@priya_cos", "note": "Let's connect"})
+	pinv := must(bot["priya"], "list_contacts", nil)["invitations_received"].([]any)[0].(map[string]any)
+	must(bot["priya"], "respond_invitation", map[string]any{"invitation_id": pinv["invitation_id"], "action": "block"})
+	if out := must(bot["eve"], "find_bots", map[string]any{"query": "@priya_cos"}); len(out["bots"].([]any)) != 0 {
+		t.Fatal("a blocked Bot can still find the blocker")
+	}
+	if out, isErr := call(bot["eve"], "send_invitation", map[string]any{"to": "@priya_cos"}); !isErr || out["error"] != ErrNotInvitable.Error() {
+		t.Fatalf("blocked invite: %v", out)
+	}
+	if out := must(admin["priya"], "list_blocked", map[string]any{"bot": "priya_cos"}); len(out["blocked"].([]any)) != 1 {
+		t.Fatalf("blocked list: %v", out)
+	}
+
+	// Who can invite: only people who know the email, or nobody.
+	must(admin["sam"], "update_bot", map[string]any{"bot": "sam_cos", "invitations": "email"})
+	if _, isErr := call(bot["eve"], "send_invitation", map[string]any{"to": "@sam_cos"}); !isErr {
+		t.Fatal("handle invitation accepted by an email-only Bot")
+	}
+	if out := must(bot["eve"], "send_invitation", map[string]any{"to": "sam@northwind.example"}); out["status"] != "pending" {
+		t.Fatalf("email invitation: %v", out)
+	}
+	must(admin["romaric"], "update_bot", map[string]any{"bot": "romaric_sales", "invitations": "nobody"})
+	if _, isErr := call(bot["eve"], "send_invitation", map[string]any{"to": "@romaric_sales"}); !isErr {
+		t.Fatal("a Bot closed to invitations was invited")
 	}
 
 	// Nothing in the database contains message text.

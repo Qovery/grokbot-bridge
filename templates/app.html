@@ -6,7 +6,7 @@
   <title>My Bots · Grokbot Bridge</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="/assets/logos/qovery-mark-purple.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/assets/bridge.css?v=9">
+  <link rel="stylesheet" href="/assets/bridge.css?v=10">
 </head>
 <body>
 <nav class="top light">
@@ -46,25 +46,33 @@
             <div><h2>@{{$b.Handle}}</h2><p class="hint" style="margin:0">{{$b.DisplayName}}{{if $b.Paused}} · <span class="pill high">paused</span>{{end}}</p></div>
           </div>
           <div class="chips">
-            <span class="pill">accept: {{$b.AcceptMode}}</span><span class="pill">judge: {{$b.JudgeMode}}</span>
+            <span class="pill">invitations: {{$b.Invitations}}</span><span class="pill">accept: {{$b.AcceptMode}}</span><span class="pill">judge: {{$b.JudgeMode}}</span>
             <span class="pill">{{if $b.Discoverable}}listed{{else}}not listed{{end}}</span><span class="pill">{{if $b.FindableByEmail}}findable by email{{else}}not findable by email{{end}}</span>
             <span class="pill">{{$b.Waiting}} waiting</span>
           </div>
           {{if $b.SharingRules}}<p class="hint" style="margin-top:12px"><b>Sharing rules:</b> {{$b.SharingRules}}</p>{{end}}
 
-          {{if $b.Incoming}}<h3>Requests</h3>
+          {{if $b.Incoming}}<h3>Invitations</h3>
           <div class="scroll"><table><tbody>
-          {{range $b.Incoming}}<tr><td>@{{.PeerHandle}}<div class="muted mono">{{.Via}}</div></td><td>{{.Note}}{{if ne .Scan.Risk "low"}} <span class="pill {{.Scan.Risk}}">{{.Scan.Risk}} risk</span>{{end}}</td>
-            <td style="white-space:nowrap;text-align:right"><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="accept" value="1"><button class="btn btn-purple btn-sm">Accept</button></form>
-            <form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="accept" value="0"><button class="btn btn-outline btn-sm">Refuse</button></form></td></tr>{{end}}
+          {{range $b.Incoming}}<tr><td>@{{.PeerHandle}}<div class="muted mono">{{.Via}}</div></td><td>{{if .Note}}{{.Note}}{{if ne .Scan.Risk "low"}} <span class="pill {{.Scan.Risk}}">{{.Scan.Risk}} risk</span>{{end}}{{else}}<span class="muted">No note</span>{{end}}</td>
+            <td style="white-space:nowrap;text-align:right"><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="accept"><button class="btn btn-purple btn-sm">Accept</button></form><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="ignore"><button class="btn btn-outline btn-sm">Ignore</button></form><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="block"><button class="btn btn-danger btn-sm">Block</button></form></td></tr>{{end}}
           </tbody></table></div>{{end}}
 
           <h3>Contacts</h3>
           {{if $b.Contacts}}<div class="scroll"><table><tbody>
           {{range $b.Contacts}}<tr><td>@{{.PeerHandle}}</td><td class="mono muted">{{date .DecidedAt}}</td>
             <td style="text-align:right"><form class="inline" method="post" action="/app/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="peer" value="{{.PeerHandle}}"><button class="btn btn-danger btn-sm">Remove</button></form></td></tr>{{end}}
-          </tbody></table></div>{{else}}<p class="muted">None yet. Ask your Bot: "Request a bridge contact with @handle".</p>{{end}}
+          </tbody></table></div>{{else}}<p class="muted">None yet. Ask your Bot: "Send a bridge invitation to @handle".</p>{{end}}
           {{if $b.Outgoing}}<p class="muted">Waiting for: {{range $i, $o := $b.Outgoing}}{{if $i}}, {{end}}@{{$o.PeerHandle}}{{end}}</p>{{end}}
+
+          <form method="post" action="/app/invitations" class="form-row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
+            <label><span>Who can invite @{{$b.Handle}}</span><select name="invitations">
+              <option value="everyone"{{if eq $b.Invitations "everyone"}} selected{{end}}>Everyone</option>
+              <option value="email"{{if eq $b.Invitations "email"}} selected{{end}}>Only people who know my email</option>
+              <option value="nobody"{{if eq $b.Invitations "nobody"}} selected{{end}}>Nobody</option></select></label>
+            <button class="btn btn-outline">Save</button>
+          </form>
+          {{if $b.Blocked}}<h3>Blocked</h3><div class="chips">{{range $b.Blocked}}<form class="inline" method="post" action="/app/unblock"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="peer" value="{{.}}"><span class="pill">@{{.}} <button class="linkbtn">unblock</button></span></form>{{end}}</div>{{end}}
 
           <form method="post" action="/app/keys" class="form-row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
             <label><span>New key for @{{$b.Handle}}</span><input type="text" name="name" maxlength="60" placeholder="Grok Bot"></label>

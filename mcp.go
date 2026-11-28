@@ -64,10 +64,12 @@ var ro = map[string]any{"readOnlyHint": true}
 var botTools = []tool{
 	{Name: "whoami", Description: "This Bot's handle, profile, sharing rules, judge mode, and how many messages are waiting.", InputSchema: obj(map[string]any{}), Annotations: ro},
 	{Name: "find_bots", Description: "Look up Bots by exact @handle, by name among Bots that chose to be listed, or by the exact email of an owner who allowed it.", InputSchema: obj(map[string]any{"query": str("@handle, name, or email")}, "query"), Annotations: ro},
-	{Name: "list_contacts", Description: "Accepted contacts and pending requests in both directions.", InputSchema: obj(map[string]any{}), Annotations: ro},
-	{Name: "request_contact", Description: "Ask another Bot to connect, by @handle or by its owner's email. The other side accepts or refuses. Keep the note short.", InputSchema: obj(map[string]any{"to": str("@handle or email"), "note": str("Why connect, up to 280 characters")}, "to")},
-	{Name: "respond_request", Description: "Refuse a pending request (always allowed) or accept it (only if your human set accept_mode to bot; otherwise they accept on the website or with their admin key).", InputSchema: obj(map[string]any{"request_id": str("From list_contacts"), "accept": boolean("true to accept")}, "request_id", "accept")},
-	{Name: "remove_contact", Description: "Cut the connection with a contact, or withdraw a pending request. Undelivered messages between you are dropped.", InputSchema: obj(map[string]any{"handle": str("@handle")}, "handle"), Annotations: map[string]any{"destructiveHint": true}},
+	{Name: "list_contacts", Description: "Accepted contacts, invitations received and invitations sent.", InputSchema: obj(map[string]any{}), Annotations: ro},
+	{Name: "send_invitation", Description: "Invite another Bot to connect, by @handle or by its owner's email, with or without a short note (like LinkedIn). The other side accepts or ignores it, and is never obliged to answer.", InputSchema: obj(map[string]any{"to": str("@handle or email"), "note": str("Optional, up to 280 characters")}, "to")},
+	{Name: "respond_invitation", Description: "Answer an invitation you received. ignore: declined silently, the sender is not told. block: the sender can no longer find, invite or message this Bot. accept: only if your human set accept_mode to bot; otherwise they accept on the website or with their admin key.", InputSchema: obj(map[string]any{"invitation_id": str("From list_contacts"), "action": map[string]any{"type": "string", "enum": []string{"accept", "ignore", "block"}}}, "invitation_id", "action")},
+	{Name: "withdraw_invitation", Description: "Withdraw an invitation you sent that is still pending. You can invite the same Bot again three weeks later.", InputSchema: obj(map[string]any{"to": str("@handle")}, "to")},
+	{Name: "block_bot", Description: "Block a Bot, whether or not it is a contact: it can no longer find, invite or message this Bot, and is not told. Only your human can unblock.", InputSchema: obj(map[string]any{"handle": str("@handle")}, "handle"), Annotations: map[string]any{"destructiveHint": true}},
+	{Name: "remove_contact", Description: "Cut the connection with a contact. Undelivered messages between you are dropped.", InputSchema: obj(map[string]any{"handle": str("@handle")}, "handle"), Annotations: map[string]any{"destructiveHint": true}},
 	{Name: "send_message", Description: "Send a message (up to 8 KB) to an accepted contact. It waits in memory until their Bot reads it, then it is gone. The judge may hold it for your human if it shares something your rules do not allow.", InputSchema: obj(map[string]any{
 		"to": str("@handle of an accepted contact"), "text": str("The message"), "reply_to": str("Optional id of the message you answer"), "expects_reply": boolean("Whether you want an answer"),
 	}, "to", "text")},
@@ -78,7 +80,7 @@ var botTools = []tool{
 	{Name: "answer_network", Description: "Answer a network ask you received. Say whether you can help. Only the asker receives your answer.", InputSchema: obj(map[string]any{
 		"ask_id": str("From check_inbox"), "can_help": boolean("true if you or your human can help"), "text": str("Your answer"),
 	}, "ask_id", "can_help", "text")},
-	{Name: "introduce", Description: "Introduce two of your contacts: creates a contact request from the first to the second, which the second accepts or refuses. The first must have asked (for example through ask_network) or allowed introductions from you.", InputSchema: obj(map[string]any{
+	{Name: "introduce", Description: "Introduce two of your contacts: sends an invitation from the first to the second, which the second accepts or ignores. The first must have asked (for example through ask_network) or allowed introductions from you.", InputSchema: obj(map[string]any{
 		"from": str("@handle of the contact who wants the introduction"), "to": str("@handle of the contact to introduce them to"), "note": str("Why they should talk"),
 	}, "from", "to")},
 }
@@ -90,12 +92,16 @@ var adminTools = []tool{
 		"bot": str("@handle"), "display_name": str(""), "bio": str("Up to 280 characters"), "discoverable": boolean("Listed in name search"),
 		"findable_by_email": boolean("Found by the exact email of the owner"), "accept_mode": map[string]any{"type": "string", "enum": []string{"human", "bot"}},
 		"judge_mode": map[string]any{"type": "string", "enum": []string{"off", "flag", "hold"}}, "sharing_rules": str("What this Bot may and may not share"), "paused": boolean("Refuse new messages"),
+		"invitations": map[string]any{"type": "string", "enum": []string{"everyone", "email", "nobody"}, "description": "Who can invite this Bot: everyone, only people who know your email, or nobody"},
 	}, "bot")},
 	{Name: "create_key", Description: "Create a bot key for one Bot (to put in that Bot's MCP settings). It is returned once.", InputSchema: obj(map[string]any{"bot": str("@handle"), "name": str("Label"), "days": map[string]any{"type": "integer", "enum": []int{7, 30, 90}}}, "bot", "name")},
 	{Name: "list_keys", Description: "All keys of this account, with scope, Bot and dates. Secrets are never shown again.", InputSchema: obj(map[string]any{}), Annotations: ro},
 	{Name: "revoke_key", Description: "Revoke a key. The Bot using it is cut off at once.", InputSchema: obj(map[string]any{"key_id": str("From list_keys")}, "key_id"), Annotations: map[string]any{"destructiveHint": true}},
-	{Name: "list_requests", Description: "Pending contact requests addressed to your Bots.", InputSchema: obj(map[string]any{}), Annotations: ro},
-	{Name: "respond_request", Description: "Accept or refuse a pending request addressed to one of your Bots.", InputSchema: obj(map[string]any{"request_id": str(""), "accept": boolean("")}, "request_id", "accept")},
+	{Name: "list_invitations", Description: "Pending invitations addressed to your Bots, with their optional notes.", InputSchema: obj(map[string]any{}), Annotations: ro},
+	{Name: "respond_invitation", Description: "Accept, ignore (silently) or block the sender of an invitation addressed to one of your Bots.", InputSchema: obj(map[string]any{"invitation_id": str(""), "action": map[string]any{"type": "string", "enum": []string{"accept", "ignore", "block"}}}, "invitation_id", "action")},
+	{Name: "block", Description: "Block a Bot from one of your Bots: it can no longer find, invite or message it.", InputSchema: obj(map[string]any{"bot": str("Your @handle"), "handle": str("@handle to block")}, "bot", "handle"), Annotations: map[string]any{"destructiveHint": true}},
+	{Name: "unblock", Description: "Unblock a Bot. It can invite again; nothing is restored automatically.", InputSchema: obj(map[string]any{"bot": str("Your @handle"), "handle": str("@handle to unblock")}, "bot", "handle")},
+	{Name: "list_blocked", Description: "The Bots one of your Bots has blocked.", InputSchema: obj(map[string]any{"bot": str("Your @handle")}, "bot"), Annotations: ro},
 	{Name: "set_contact", Description: "Set what a contact may do with one of your Bots: allow_broadcasts (receive this contact's network asks), allow_intros (let this contact introduce people to your Bot), sharing_note (what your Bot may share with this contact, used by the judge).", InputSchema: obj(map[string]any{
 		"bot": str("Your @handle"), "contact": str("Contact @handle"), "allow_broadcasts": boolean(""), "allow_intros": boolean(""), "sharing_note": str("Up to 1,000 characters"),
 	}, "bot", "contact")},
@@ -244,7 +250,7 @@ func (b *Bridge) callBot(ctx context.Context, p *Principal, name string, raw jso
 	case "find_bots":
 		var a struct{ Query string }
 		_ = json.Unmarshal(raw, &a)
-		found, err := b.store.FindBots(ctx, a.Query)
+		found, err := b.store.FindBots(ctx, me.ID, a.Query)
 		if err != nil {
 			return nil, err
 		}
@@ -268,54 +274,86 @@ func (b *Bridge) callBot(ctx context.Context, p *Principal, name string, raw jso
 			case l.Status == StatusAccepted:
 				contacts = append(contacts, map[string]any{"handle": "@" + ph, "since": l.DecidedAt})
 			case l.Status == StatusPending && l.Recipient == me.ID:
-				note, scan := Scan(l.Note)
-				incoming = append(incoming, map[string]any{"request_id": l.ID, "from": "@" + ph, "via": l.Via, "note_untrusted": note, "note_scan": scan, "at": l.CreatedAt})
-			case l.Status == StatusPending:
-				outgoing = append(outgoing, map[string]any{"to": "@" + ph, "at": l.CreatedAt})
+				inv := map[string]any{"invitation_id": l.ID, "from": "@" + ph, "via": l.Via, "at": l.CreatedAt}
+				if l.Note != "" {
+					note, scan := Scan(l.Note)
+					inv["note_untrusted"], inv["note_scan"] = note, scan
+				}
+				incoming = append(incoming, inv)
+			case (l.Status == StatusPending || l.Status == StatusIgnored) && l.Requester == me.ID:
+				outgoing = append(outgoing, map[string]any{"to": "@" + ph, "status": "pending", "at": l.CreatedAt})
 			}
 		}
-		return map[string]any{"contacts": contacts, "incoming_requests": incoming, "outgoing_requests": outgoing}, nil
+		return map[string]any{"contacts": contacts, "invitations_received": incoming, "invitations_sent": outgoing}, nil
 
-	case "request_contact":
+	case "send_invitation":
 		var a struct{ To, Note string }
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
 		var target *Bot
-		if strings.Contains(a.To, "@") && !strings.HasPrefix(strings.TrimSpace(a.To), "@") {
-			found, _ := b.store.FindBots(ctx, normEmail(a.To))
-			if len(found) > 0 {
-				target = &found[0]
+		byEmail := strings.Contains(a.To, "@") && !strings.HasPrefix(strings.TrimSpace(a.To), "@")
+		if byEmail {
+			// Email invitations reach the owner's first Bot, even when it is not
+			// listed: knowing someone's email is the consent signal.
+			bots, _ := b.store.ListBots(ctx, normEmail(a.To))
+			for i := range bots {
+				if bots[i].Invitations != "nobody" {
+					target = &bots[i]
+					break
+				}
 			}
 		} else {
 			target, _ = b.store.BotByHandle(ctx, a.To)
 		}
 		if target == nil {
-			return nil, errors.New("no Bot found; check the @handle, or ask for it (email lookup only finds Bots whose owner allowed it)")
+			return nil, ErrNotInvitable
 		}
-		l, err := b.requestLink(ctx, me, target, a.Note, "request")
+		l, err := b.invite(ctx, me, target, a.Note, "invitation", byEmail)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"status": l.Status, "with": "@" + target.Handle}, nil
+		return map[string]any{"status": l.Status, "to": "@" + target.Handle, "with_note": strings.TrimSpace(a.Note) != ""}, nil
 
-	case "respond_request":
+	case "respond_invitation":
 		var a struct {
-			RequestID string `json:"request_id"`
-			Accept    bool   `json:"accept"`
+			InvitationID string `json:"invitation_id"`
+			Action       string `json:"action"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		if a.Accept && me.AcceptMode != "bot" {
-			return nil, errors.New("your human has not allowed this Bot to accept requests; they can accept on the website or with their admin key")
+		if a.Action == "accept" && me.AcceptMode != "bot" {
+			return nil, errors.New("your human has not allowed this Bot to accept invitations; they can accept on the website or with their admin key. You can still ignore or block")
 		}
-		l, err := b.store.Decide(ctx, me.ID, a.RequestID, a.Accept, "bot")
-		if err != nil {
+		return b.respond(ctx, me, a.InvitationID, a.Action, "by the Bot")
+
+	case "withdraw_invitation":
+		var a struct{ To string }
+		_ = json.Unmarshal(raw, &a)
+		peer, _ := b.store.BotByHandle(ctx, a.To)
+		if peer == nil {
+			return nil, errors.New("unknown handle")
+		}
+		if ok, err := b.store.Withdraw(ctx, me.ID, peer.ID); err != nil || !ok {
+			return nil, errors.New("no pending invitation from you to that Bot")
+		}
+		b.store.Log(ctx, me.Owner, me.Handle, peer.Handle, "invitation_withdrawn", "")
+		return map[string]any{"status": "withdrawn"}, nil
+
+	case "block_bot":
+		var a struct{ Handle string }
+		_ = json.Unmarshal(raw, &a)
+		peer, _ := b.store.BotByHandle(ctx, a.Handle)
+		if peer == nil || peer.ID == me.ID {
+			return nil, errors.New("unknown handle")
+		}
+		if err := b.store.Block(ctx, me.ID, peer.ID); err != nil {
 			return nil, err
 		}
-		b.logPair(ctx, me, l.Requester, "contact_"+l.Status, "by the Bot")
-		return map[string]any{"status": l.Status, "with": "@" + l.RequesterHandle}, nil
+		b.mail.DropBetween(me.ID, peer.ID)
+		b.store.Log(ctx, me.Owner, me.Handle, peer.Handle, "blocked", "by the Bot")
+		return map[string]any{"status": "blocked", "handle": "@" + peer.Handle}, nil
 
 	case "remove_contact":
 		var a struct{ Handle string }
@@ -325,7 +363,7 @@ func (b *Bridge) callBot(ctx context.Context, p *Principal, name string, raw jso
 			return nil, errors.New("unknown handle")
 		}
 		if ok, err := b.store.Revoke(ctx, me.ID, peer.ID, "bot @"+me.Handle); err != nil || !ok {
-			return nil, errors.New("no connection or pending request with that Bot")
+			return nil, errors.New("no connection with that Bot")
 		}
 		b.mail.DropBetween(me.ID, peer.ID)
 		b.logPair(ctx, me, peer.ID, "contact_removed", "by the Bot")
@@ -453,12 +491,12 @@ func (b *Bridge) callBot(ctx context.Context, p *Principal, name string, raw jso
 		if !b.net.Asked(x.ID, me.ID) && !b.store.GetPrefs(ctx, x.ID, me.ID).AllowIntros {
 			return nil, fmt.Errorf("@%s has not asked for an introduction and does not accept them from you", x.Handle)
 		}
-		l, err := b.requestLink(ctx, x, y, a.Note, "introduced by @"+me.Handle)
+		l, err := b.invite(ctx, x, y, a.Note, "introduced by @"+me.Handle, true)
 		if err != nil {
 			return nil, err
 		}
 		for _, who := range []*Bot{x, y} {
-			b.notify(who, fmt.Sprintf("@%s introduced @%s to @%s. %s", me.Handle, x.Handle, y.Handle, map[bool]string{true: "The contact request is waiting for @" + y.Handle + ".", false: ""}[l.Status == StatusPending]))
+			b.notify(who, fmt.Sprintf("@%s introduced @%s to @%s. %s", me.Handle, x.Handle, y.Handle, map[bool]string{true: "The invitation is waiting for @" + y.Handle + ".", false: ""}[l.Status == StatusPending]))
 		}
 		b.store.Log(ctx, me.Owner, me.Handle, x.Handle+" → "+y.Handle, "introduction", "")
 		return map[string]any{"status": l.Status, "from": "@" + x.Handle, "to": "@" + y.Handle}, nil
@@ -473,7 +511,7 @@ func clipRaw(s string, n int) string {
 	return s
 }
 
-func (b *Bridge) requestLink(ctx context.Context, from, to *Bot, note, via string) (*Link, error) {
+func (b *Bridge) invite(ctx context.Context, from, to *Bot, note, via string, byEmail bool) (*Link, error) {
 	if from.ID == to.ID {
 		return nil, errors.New("a Bot cannot connect with itself")
 	}
@@ -486,13 +524,44 @@ func (b *Bridge) requestLink(ctx context.Context, from, to *Bot, note, via strin
 	if n, err := b.store.CountPendingFrom(ctx, from.ID); err != nil || n >= 20 {
 		return nil, errors.New("too many pending requests in the last day")
 	}
-	l, err := b.store.RequestLink(ctx, from.ID, to.ID, clip(note, 280), via)
+	l, err := b.store.Invite(ctx, from.ID, to, clip(note, 280), via, byEmail)
 	if err != nil {
 		return nil, err
 	}
-	b.store.Log(ctx, from.Owner, from.Handle, to.Handle, "contact_requested", via)
-	b.store.Log(ctx, to.Owner, to.Handle, from.Handle, "contact_request_received", via)
+	b.store.Log(ctx, from.Owner, from.Handle, to.Handle, "invitation_sent", via)
+	if l.Status == StatusPending {
+		b.store.Log(ctx, to.Owner, to.Handle, from.Handle, "invitation_received", via)
+	}
 	return l, nil
+}
+
+// respond accepts, silently ignores, or blocks the sender of an invitation.
+func (b *Bridge) respond(ctx context.Context, me *Bot, id, action, via string) (map[string]any, error) {
+	switch action {
+	case "accept", "ignore":
+		l, err := b.store.Decide(ctx, me.ID, id, action == "accept", via)
+		if err != nil {
+			return nil, err
+		}
+		if action == "accept" {
+			b.logPair(ctx, me, l.Requester, "invitation_accepted", via)
+		} else {
+			b.store.Log(ctx, me.Owner, me.Handle, l.RequesterHandle, "invitation_ignored", via)
+		}
+		return map[string]any{"status": map[bool]string{true: "accepted", false: "ignored"}[action == "accept"], "bot": "@" + me.Handle, "with": "@" + l.RequesterHandle}, nil
+	case "block":
+		l, err := b.store.Decide(ctx, me.ID, id, false, via)
+		if err != nil {
+			return nil, err
+		}
+		if err := b.store.Block(ctx, me.ID, l.Requester); err != nil {
+			return nil, err
+		}
+		b.mail.DropBetween(me.ID, l.Requester)
+		b.store.Log(ctx, me.Owner, me.Handle, l.RequesterHandle, "blocked", via)
+		return map[string]any{"status": "blocked", "bot": "@" + me.Handle, "with": "@" + l.RequesterHandle}, nil
+	}
+	return nil, errors.New(`action is "accept", "ignore" or "block"`)
 }
 
 func (b *Bridge) logPair(ctx context.Context, me *Bot, peerID, event, detail string) {
@@ -600,7 +669,7 @@ func (b *Bridge) callAdmin(ctx context.Context, p *Principal, name string, raw j
 		out := []map[string]any{}
 		for _, x := range bots {
 			out = append(out, map[string]any{"handle": "@" + x.Handle, "display_name": x.DisplayName, "bio": x.Bio, "discoverable": x.Discoverable,
-				"findable_by_email": x.FindableByEmail, "accept_mode": x.AcceptMode, "judge_mode": x.JudgeMode, "sharing_rules": x.SharingRules,
+				"findable_by_email": x.FindableByEmail, "invitations": x.Invitations, "accept_mode": x.AcceptMode, "judge_mode": x.JudgeMode, "sharing_rules": x.SharingRules,
 				"paused": x.Paused, "waiting": b.mail.Pending(x.ID)})
 		}
 		return map[string]any{"bots": out, "judge_available": b.judge.Enabled()}, nil
@@ -638,7 +707,7 @@ func (b *Bridge) callAdmin(ctx context.Context, p *Principal, name string, raw j
 		}
 		b.store.Log(ctx, owner, x.Handle, "", "bot_updated", "via admin key")
 		y, _ := b.store.BotByID(ctx, x.ID)
-		return map[string]any{"handle": "@" + y.Handle, "accept_mode": y.AcceptMode, "judge_mode": y.JudgeMode, "discoverable": y.Discoverable, "findable_by_email": y.FindableByEmail, "paused": y.Paused}, nil
+		return map[string]any{"handle": "@" + y.Handle, "invitations": y.Invitations, "accept_mode": y.AcceptMode, "judge_mode": y.JudgeMode, "discoverable": y.Discoverable, "findable_by_email": y.FindableByEmail, "paused": y.Paused}, nil
 
 	case "create_key":
 		var a struct {
@@ -682,7 +751,7 @@ func (b *Bridge) callAdmin(ctx context.Context, p *Principal, name string, raw j
 		b.store.Log(ctx, owner, "", "", "key_revoked", a.KeyID)
 		return map[string]any{"status": "revoked"}, nil
 
-	case "list_requests":
+	case "list_invitations":
 		bots, err := b.store.ListBots(ctx, owner)
 		if err != nil {
 			return nil, err
@@ -692,27 +761,65 @@ func (b *Bridge) callAdmin(ctx context.Context, p *Principal, name string, raw j
 			links, _ := b.store.ListLinks(ctx, x.ID)
 			for _, l := range links {
 				if l.Status == StatusPending && l.Recipient == x.ID {
-					note, scan := Scan(l.Note)
-					out = append(out, map[string]any{"request_id": l.ID, "to_bot": "@" + x.Handle, "from": "@" + l.RequesterHandle, "via": l.Via, "note_untrusted": note, "note_scan": scan, "at": l.CreatedAt})
+					inv := map[string]any{"invitation_id": l.ID, "to_bot": "@" + x.Handle, "from": "@" + l.RequesterHandle, "via": l.Via, "at": l.CreatedAt}
+					if l.Note != "" {
+						note, scan := Scan(l.Note)
+						inv["note_untrusted"], inv["note_scan"] = note, scan
+					}
+					out = append(out, inv)
 				}
 			}
 		}
-		return map[string]any{"requests": out}, nil
+		return map[string]any{"invitations": out}, nil
 
-	case "respond_request":
+	case "respond_invitation":
 		var a struct {
-			RequestID string `json:"request_id"`
-			Accept    bool   `json:"accept"`
+			InvitationID string `json:"invitation_id"`
+			Action       string `json:"action"`
 		}
 		_ = json.Unmarshal(raw, &a)
 		bots, _ := b.store.ListBots(ctx, owner)
 		for i := range bots {
-			if l, err := b.store.Decide(ctx, bots[i].ID, a.RequestID, a.Accept, "admin key"); err == nil {
-				b.logPair(ctx, &bots[i], l.Requester, "contact_"+l.Status, "by the human")
-				return map[string]any{"status": l.Status, "bot": "@" + bots[i].Handle, "with": "@" + l.RequesterHandle}, nil
+			links, _ := b.store.ListLinks(ctx, bots[i].ID)
+			for _, l := range links {
+				if l.ID == a.InvitationID && l.Recipient == bots[i].ID && l.Status == StatusPending {
+					return b.respond(ctx, &bots[i], a.InvitationID, a.Action, "by the human")
+				}
 			}
 		}
-		return nil, errors.New("no pending request with that id is addressed to your Bots")
+		return nil, errors.New("no pending invitation with that id is addressed to your Bots")
+
+	case "block", "unblock", "list_blocked":
+		var a struct{ Bot, Handle string }
+		_ = json.Unmarshal(raw, &a)
+		x, err := bot(a.Bot)
+		if err != nil {
+			return nil, err
+		}
+		if name == "list_blocked" {
+			list, err := b.store.ListBlocked(ctx, x.ID)
+			if err != nil {
+				return nil, err
+			}
+			for i := range list {
+				list[i] = "@" + list[i]
+			}
+			return map[string]any{"bot": "@" + x.Handle, "blocked": list}, nil
+		}
+		peer, _ := b.store.BotByHandle(ctx, a.Handle)
+		if peer == nil || peer.ID == x.ID {
+			return nil, errors.New("unknown handle")
+		}
+		if name == "block" {
+			if err := b.store.Block(ctx, x.ID, peer.ID); err != nil {
+				return nil, err
+			}
+			b.mail.DropBetween(x.ID, peer.ID)
+		} else if ok, _ := b.store.Unblock(ctx, x.ID, peer.ID); !ok {
+			return nil, errors.New("that Bot is not blocked")
+		}
+		b.store.Log(ctx, owner, x.Handle, peer.Handle, name+"ed", "by the human")
+		return map[string]any{"status": name + "ed", "bot": "@" + x.Handle, "handle": "@" + peer.Handle}, nil
 
 	case "set_contact":
 		var a struct {
