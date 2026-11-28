@@ -218,3 +218,66 @@ form.inline { display: inline; margin: 0; }
 .pair .link img { width: 34px; height: 34px; padding: 7px; border-radius: 50%; background: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
 .msg .scan { display: flex; width: fit-content; }
 .w-card .card-mark { width: 40px; height: 40px; margin-bottom: 16px; }
+
+/* Grok Bot app mock (desktop window + phone inbox) */
+.gb { --gb-bg: #111113; --gb-side: #161618; --gb-bubble: #232326; --gb-line: rgba(255,255,255,.08); --gb-text: #ececef; --gb-dim: #9b9ba3; --gb-orange: #d9570f;
+  background: var(--gb-bg); color: var(--gb-text); font: 400 14px/1.45 var(--f-body); border-radius: 14px; overflow: hidden;
+  box-shadow: 0 30px 60px -12px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.08); }
+.gb-win { display: grid; grid-template-columns: 210px minmax(0, 1fr); height: 560px; }
+.gb-side { background: var(--gb-side); border-right: 1px solid var(--gb-line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+.gb-lights { display: flex; gap: 7px; padding: 2px 6px 14px; }
+.gb-lights i { width: 11px; height: 11px; border-radius: 50%; background: #ff5f57; }
+.gb-lights i:nth-child(2) { background: #febc2e; } .gb-lights i:nth-child(3) { background: #28c840; }
+.gb-org { font-size: 12px; color: var(--gb-dim); padding: 4px 8px 8px; }
+.gb-item { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 9px; align-items: center; padding: 7px 8px; border-radius: 10px; }
+.gb-item.on { background: #262629; }
+.gb-item b { display: block; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gb-item small { display: block; font-size: 11.5px; color: var(--gb-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gb-item small.wait { color: #f08a3c; }
+.gb-dot { width: 7px; height: 7px; border-radius: 50%; background: #3b82f6; }
+.gb-dot.o { background: #f08a3c; }
+.gb-main { display: flex; flex-direction: column; min-width: 0; }
+.gb-head { display: flex; justify-content: center; padding: 10px; }
+.gb-pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; border-radius: 99px; background: #1d1d20; border: 1px solid var(--gb-line); font-weight: 500; font-size: 13px; }
+.gb-feed { flex: 1; padding: 4px 16px 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; justify-content: flex-end; }
+.gb-b { max-width: 88%; padding: 9px 12px; border-radius: 14px; background: var(--gb-bubble); font-size: 13px; line-height: 1.45; }
+.gb-b.me { align-self: flex-end; background: var(--gb-orange); color: #fff; }
+.gb-b u { text-decoration-color: rgba(255,255,255,.35); text-underline-offset: 2px; }
+.gb-via { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 11.5px; color: var(--gb-dim); }
+.gb-via img { width: 14px; height: 14px; }
+.gb-via em { font-style: normal; color: #4ade80; }
+.gb-card { padding: 10px 12px; border-radius: 14px; background: #1b1b1e; border: 1px solid var(--gb-line); font-size: 13px; }
+.gb-card p { margin: 0 0 8px; color: var(--gb-dim); font-weight: 500; }
+.gb-card span { display: flex; align-items: center; gap: 8px; }
+.gb-card span::before { content: "A"; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: var(--gb-orange); color: #fff; font-size: 11px; }
+.gb-input { margin: 0 12px 12px; padding: 10px 14px; border-radius: 99px; background: #1b1b1e; border: 1px solid var(--gb-line); color: var(--gb-dim); font-size: 13px; }
+@media (max-width: 640px) { .gb-win { grid-template-columns: 1fr; height: auto; } .gb-side { display: none; } .gb-feed { justify-content: flex-start; } }
+
+/* Avatars: coloured shapes with two eyes */
+.av { --c: #fff; position: relative; width: 30px; height: 30px; background: var(--c); flex: none; border-radius: 46% 54% 48% 52% / 52% 46% 54% 48%; }
+.av::before, .av::after { content: ""; position: absolute; top: 34%; width: 3.5px; height: 8px; border-radius: 3px; background: #141414; transform: rotate(-16deg); }
+.av::before { left: 37%; } .av::after { left: 56%; }
+.av.pill { height: 22px; margin: 4px 0; border-radius: 99px; } .av.pill::before, .av.pill::after { top: 26%; }
+.av.sq { border-radius: 8px; transform: rotate(-14deg) scale(.9); }
+.av.drop { border-radius: 50% 50% 50% 50% / 42% 42% 58% 58%; transform: rotate(-12deg); }
+.av.cloud { border-radius: 40% 60% 45% 55% / 50% 40% 60% 50%; box-shadow: -4px 3px 0 -1px var(--c), 4px -3px 0 -1px var(--c); }
+.av.star { clip-path: polygon(50% 0, 63% 25%, 92% 15%, 80% 45%, 100% 62%, 70% 70%, 66% 100%, 45% 80%, 20% 95%, 25% 65%, 0 52%, 24% 38%, 15% 10%, 40% 22%); border-radius: 0; }
+.av.sm { width: 20px; height: 20px; } .av.sm::before, .av.sm::after { width: 2.5px; height: 6px; }
+.av.lg { width: 46px; height: 46px; } .av.lg::before, .av.lg::after { width: 5px; height: 12px; }
+.av.lg.pill { height: 34px; margin: 6px 0; }
+
+.gb-phone { max-width: 380px; margin: 0 auto; border-radius: 40px; padding: 18px 16px 20px; border: 6px solid #2a2a2e; }
+.gb-status { display: flex; justify-content: space-between; padding: 0 10px 14px; font-weight: 600; font-size: 14px; }
+.gb-phone .gb-org { font-size: 14px; padding: 6px 4px 10px; }
+.gb-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 4px; }
+.gb-row .top { display: flex; justify-content: space-between; gap: 8px; }
+.gb-row b { font-weight: 500; font-size: 15px; }
+.gb-row time { font-size: 12px; color: var(--gb-dim); }
+.gb-row small { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--gb-dim); white-space: nowrap; overflow: hidden; }
+.gb-row small span { overflow: hidden; text-overflow: ellipsis; }
+.gb-row small .gb-dot { margin-left: auto; flex: none; }
+.gb-row small svg { width: 14px; height: 14px; flex: none; }
+.gb-row.bridge small { color: #c9b8ff; }
+.gb-row .tag { font: 500 10.5px var(--f-mono); color: #c9b8ff; border: 1px solid rgba(155,122,255,.4); border-radius: 5px; padding: 0 5px; margin-left: 6px; }
+@media (min-width: 1100px) { .hero-grid { grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); } }
+.gb-via { flex-wrap: wrap; } .gb-via em { white-space: nowrap; }
