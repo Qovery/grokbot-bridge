@@ -471,3 +471,16 @@ form.inline { display: inline; margin: 0; }
 .page .card .term pre { font-size: 12.5px; }
 .linkbtn { border: 0; background: none; padding: 0 0 0 4px; color: var(--w-brand); font: inherit; cursor: pointer; text-decoration: underline; }
 .ui-note { font-style: italic; }
+
+/* Mobile fixes: compact labels never wrap; the sub-header is not the page's .sub paragraph */
+.ui-badge, .st, .ui-btn, .pill { white-space: nowrap; flex: none; }
+.ui-head.sub { margin: 0; max-width: none; font-size: 12px; line-height: 16px; }
+@media (max-width: 640px) {
+  .ui-card { font-size: 13px; }
+  .ui-row { gap: 10px; }
+  .ui-actions { flex-direction: column; align-items: stretch; }
+  .ui-seg i { padding: 4px 8px; }
+}
+.term pre.rules { white-space: pre-wrap; }
+.term pre.rules { text-indent: 0; }
+@media (max-width: 640px) { .term pre { font-size: 12px; padding: 14px 14px 16px; } }
