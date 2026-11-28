@@ -20,10 +20,10 @@
       id: 'invoices', label: 'Invoices',
       icon: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
       left: { owner: 'Romaric', initial: 'R', role: 'CEO, Qovery' },
-      right: { owner: 'Morgan', initial: 'M', role: 'Co-founder, Qovery' },
+      right: { owner: 'Morgan', initial: 'M', role: 'Co-founder, Qovery', bot: 'Personal Assistant', av: 'drop', color: '#34c56a' },
       steps: [
         { side: 'L', kind: 'me', text: "Get the November invoices I'm missing for the accountant" },
-        { side: 'L', kind: 'send', text: "Four are missing from your inbox: AWS, Notion, Figma and Brevo. I've asked Morgan's chief of staff." },
+        { side: 'L', kind: 'send', text: "Four are missing from your inbox: AWS, Notion, Figma and Brevo. I've asked Morgan's personal assistant." },
         { side: 'R', kind: 'recv', text: 'The accountant needs the November 2026 supplier invoices by Friday. Missing: AWS, Notion, Figma and Brevo.' },
         { side: 'R', kind: 'bot', text: "Your rule lets me share company invoices with Romaric. I've filed AWS, Notion and Figma in Finance / Invoices / 2026-11." },
         { side: 'R', kind: 'card', text: 'Brevo is outside your rule. Share it with Romaric?', answer: 'Yes, share it' },
@@ -98,6 +98,7 @@
   function esc(s) {
     return s.replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] })
   }
+  function botLabel(who) { return (who.bot || 'Chief of staff').toLowerCase() }
   function duration(sc) { return 400 + (sc.steps.length - 1) * GAP + HOLD }
   function other(side) { return side === 'L' ? 'R' : 'L' }
 
@@ -164,6 +165,10 @@
       var pane = panes[side]
       pane.querySelector('.demo-owner').textContent = who.owner + "'s Grok Bot"
       pane.querySelector('.demo-role').textContent = who.role
+      pane.querySelectorAll('.demo-botname').forEach(function (n) { n.textContent = who.bot || 'Chief Of staff' })
+      var av = pane.querySelector('.demo-av')
+      av.className = 'av sm demo-av ' + (who.av || 'cloud')
+      av.style.setProperty('--c', who.color || '#fff')
       pane.querySelector('.gb-feed').innerHTML = ''
       pane.classList.toggle('compromised', side === 'R' && sc.id === 'injection')
     })
@@ -212,7 +217,7 @@
       bot(esc(step.text), 'gb-b')
       if (step.revoke) { bridge.classList.add('cut'); addLog('Connection revoked', 'bad') }
     } else if (step.kind === 'send') {
-      bot(esc(step.text) + '<div class="gb-via"><img src="/assets/logos/qovery-mark-purple.svg" alt="">Grokbot Bridge · to ' + (step.ask ? step.ask + ' contacts' : esc(peer.owner) + "'s chief of staff") + '</div>', 'gb-b')
+      bot(esc(step.text) + '<div class="gb-via"><img src="/assets/logos/qovery-mark-purple.svg" alt="">Grokbot Bridge · to ' + (step.ask ? step.ask + ' contacts' : esc(peer.owner) + "'s " + botLabel(peer)) + '</div>', 'gb-b')
       fly(step.side)
       if (step.ask) addLog('Anycast ask to ' + step.ask + ' contacts')
       else addLog('Sender verified: ' + me.owner)
@@ -221,7 +226,7 @@
       var scan = step.risky
         ? '<em class="bad">high risk: overrides instructions, asks for secrets, hides it from the human</em>'
         : '<em>low risk</em>'
-      bubble(step.side, '<div class="gb-from"><span class="av sm cloud" style="--c:#fff"></span>' + esc(peer.owner) + "'s chief of staff · " + (step.ask ? 'network ask' : 'via the bridge') + '</div>' + esc(step.text) + '<div class="gb-scan">Scan: ' + scan + '</div>', 'gb-b recv' + (step.risky ? ' risky' : ''))
+      bubble(step.side, '<div class="gb-from"><span class="av sm ' + (peer.av || 'cloud') + '" style="--c:' + (peer.color || '#fff') + '"></span>' + esc(peer.owner) + "'s " + botLabel(peer) + ' · ' + (step.ask ? 'network ask' : 'via the bridge') + '</div>' + esc(step.text) + '<div class="gb-scan">Scan: ' + scan + '</div>', 'gb-b recv' + (step.risky ? ' risky' : ''))
       addLog(step.risky ? 'Scan: high risk, 3 reasons' : 'Scan: low risk', step.risky ? 'bad' : 'ok')
       addLog('Read, then deleted')
     } else if (step.kind === 'card') {
