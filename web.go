@@ -2,6 +2,7 @@ package main
 
 import (
 	"html/template"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -37,7 +38,7 @@ var funcs = template.FuncMap{
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("content-security-policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("x-content-type-options", "nosniff")
 		h.Set("referrer-policy", "no-referrer")
 		h.Set("strict-transport-security", "max-age=31536000")
@@ -49,6 +50,12 @@ func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		a.render(w, "index.html", map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "TTLHours": int(a.bridge.ttl.Hours())})
+	})
+	static, _ := fs.Sub(staticFS, "static")
+	files := http.StripPrefix("/assets/", http.FileServerFS(static))
+	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("cache-control", "public, max-age=86400")
+		files.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	if a.store == nil || a.auth.Domain == "" || a.auth.ClientID == "" {
