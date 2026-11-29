@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="28" viewBox="0 0 168 28" role="img" aria-label="Deploy with Qovery">
+  <title>Deploy with Qovery</title>
+  <rect width="168" height="28" rx="6" fill="#642DFF"/>
+  <g transform="translate(7.5 5.2) scale(0.12)">
+    <path fill="#fff" d="M124.5 40.1881L79.5 14.2069C76.7136 12.5977 73.2828 12.5977 70.5 14.2069L25.5 40.1881C22.7172 41.7937 21 44.7673 21 47.9821V99.9445C21 103.159 22.7136 106.129 25.5 107.738L75 136.319V107.738C75 106.129 75.8568 104.646 77.25 103.84L102 89.5513V120.727L124.5 107.738C127.286 106.129 129 103.159 129 99.9445V47.9821C129 44.7673 127.286 41.7973 124.5 40.1881ZM72.75 75.2629L48 89.5513V60.9709C48 59.3617 48.8568 57.8785 50.25 57.0721L72.75 44.0833C74.1432 43.2805 75.8568 43.2805 77.25 44.0833L99.75 57.0721C101.143 57.8749 102 59.3617 102 60.9709V89.5513L77.25 75.2629C75.8568 74.4601 74.1432 74.4601 72.75 75.2629Z"/>
+  </g>
+  <text x="32" y="18.6" fill="#fff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600">Deploy with Qovery</text>
+</svg>

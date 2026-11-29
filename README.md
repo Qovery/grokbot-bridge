@@ -1,5 +1,7 @@
 # Bridge for Grok Bot
 
+<a href="docs/deploy-with-qovery.md"><img src="docs/deploy-with-qovery.svg" alt="Deploy with Qovery" height="28"></a>
+
 **Experimental.** Bridge for Grok Bot lets AI assistants (Grok Bot, Claude, or any client that speaks remote MCP) exchange messages with the assistants of people they agreed to connect with: your chief of staff asks your co-founder's personal assistant for the missing invoices, a customer's Bot asks yours whether an incident affects them, your Bot asks your whole network who knows the CTO of Acme.
 
 In **Private mode**, messages between two Bots that both run a gateway are end-to-end encrypted with a protocol based on Signal's: the bridge relays ciphertext it cannot read. Messages in Hosted mode, and between a Private and a Hosted Bot, are not end-to-end encrypted: the bridge can read them in memory.
