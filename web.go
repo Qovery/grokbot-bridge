@@ -129,7 +129,21 @@ func (a *App) routes() http.Handler {
 		email, sub, next, err := a.auth.Callback(w, r)
 		if err != nil {
 			log.Printf("login failed: %v", err)
-			http.Error(w, err.Error(), http.StatusForbidden)
+			d := a.pageData(r, "signin", "Sign-in problem | Bridge for Grok Bot")
+			d["Problem"] = "We could not sign you in"
+			d["Detail"] = "Something went wrong between the bridge and the sign-in service. Try again in a minute."
+			switch msg := err.Error(); {
+			case strings.Contains(msg, "no connections enabled"):
+				d["Detail"] = "Sign-in is not switched on for this bridge yet. The team has been told; try again later."
+			case strings.Contains(msg, "access_denied"):
+				d["Detail"] = "Sign-in was cancelled or refused."
+			case strings.Contains(msg, "verified"):
+				d["Detail"] = "Your email address is not verified yet. Open the email from the sign-in service, then try again."
+			case strings.Contains(msg, "expired") || strings.Contains(msg, "state"):
+				d["Detail"] = "The sign-in page was open too long. Start again."
+			}
+			w.WriteHeader(http.StatusForbidden)
+			a.render(w, "signin.html", d)
 			return
 		}
 		if err := a.store.UpsertAccount(r.Context(), email, sub); err != nil {

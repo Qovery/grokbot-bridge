@@ -1,0 +1,9 @@
+{{define "signin.html"}}{{template "head" .}}{{template "nav" .}}
+<header class="w-hero page-hero">
+  <div class="wrap">
+    <h1 class="h1">{{.Problem}}</h1>
+    <p class="sub">{{.Detail}}</p>
+    <div class="actions"><a class="btn btn-purple" href="/login">Try again</a><a class="btn btn-outline" href="/">Back to the home page</a></div>
+  </div>
+</header>
+{{template "footer" .}}{{end}}
