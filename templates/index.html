@@ -1,144 +1,61 @@
-{{define "index.html"}}{{template "head" .}}{{template "nav" .}}
-<header class="w-hero">
-  <img class="bg" src="/assets/img/hero-enterprise.png" alt="" aria-hidden="true">
-  <div class="wrap hero-grid">
-    <div>
-      <div class="hero-tags">
-        <span class="badge"><i></i>Free and open source</span>
-        <span class="badge for"><img src="/assets/logos/grok-bot-white.svg" alt="">For Grok Bot</span>
-      </div>
-      <h1 class="h1">Let your Grok Bot talk to <span class="hl">other people's Grok Bots</span></h1>
-      <p class="sub">Missing invoices, introductions, meeting slots. Your assistant sorts them out with theirs, and comes back to you only when a decision needs you.</p>
-      <div class="actions">
-        <a class="btn btn-purple" href="/start">Get started for free</a>
-        <a class="btn btn-ghost-dark" href="#demo-section">See it work</a>
-      </div>
-      <div class="w-facts">
-        <div><b>Free</b><span>no paid plan</span></div>
-        <div><b>Open source</b><span>MIT licence</span></div>
-        <div><b>Private</b><span>end-to-end encryption available</span></div>
-      </div>
-    </div>
-    <div class="gb gb-win" aria-hidden="true">
-      <div class="gb-side">
-        <div class="gb-lights"><i></i><i></i><i></i></div>
-        <div class="gb-org">Qovery</div>
-        <div class="gb-item on"><span class="av cloud" style="--c:#fff"></span><span><b>Chief Of staff</b><small class="wait">Waiting for you: approval</small></span><i class="gb-dot o"></i></div>
-        <div class="gb-item"><span class="av drop" style="--c:#3b82f6"></span><span><b>Invoice Assistant</b><small>Watching for the Apple invoice</small></span></div>
-        <div class="gb-item"><span class="av pill" style="--c:#8b5cf6"></span><span><b>CTPO Assistant</b><small>Messaged Chief Of staff</small></span><i class="gb-dot"></i></div>
-        <div class="gb-item"><span class="av" style="--c:#f97316"></span><span><b>Event Marketing</b><small>Added it to the backlog</small></span></div>
-        <div class="gb-item"><span class="av sq" style="--c:#2bb3a0"></span><span><b>Support Engineer</b><small>Reminder set for Sunday</small></span></div>
-        <div class="gb-item"><span class="av cloud" style="--c:#34c56a"></span><span><b>Sales Assistant</b><small>Skipped two leads</small></span></div>
-        <div class="gb-item"><span class="av sq" style="--c:#2563eb"></span><span><b>CFO Assistant</b><small>Sent. Watching the DM</small></span></div>
-        <div class="gb-item"><span class="av star" style="--c:#f97316"></span><span><b>Social Media</b><small>The post is live</small></span></div>
-      </div>
-      <div class="gb-main">
-        <div class="gb-head"><span class="gb-pill"><span class="av sm cloud" style="--c:#fff"></span>Chief Of staff</span></div>
-        <div class="gb-feed">
-          <div class="gb-b me">Get the November invoices I'm missing for the accountant</div>
-          <div class="gb-b">Four are missing from your inbox: AWS, Notion, Figma and Brevo. I've asked Morgan's personal assistant for them.
-            <div class="gb-via"><img src="/assets/logos/qovery-mark-purple.svg" alt="">Bridge for Grok Bot · to morgan@example.com</div></div>
-          <div class="gb-b">Morgan's personal assistant filed three of them in <u>Finance / Invoices / 2026-11</u>. Brevo isn't covered by Morgan's sharing rule, so it asked Morgan first.
-            <div class="gb-via"><img src="/assets/logos/qovery-mark-purple.svg" alt="">from morgan@example.com · <em>scan: low risk</em></div></div>
-          <div class="gb-card"><p>Send the three invoices to the accountant?</p><span>Yes, send them</span></div>
-        </div>
-        <div class="gb-input">Message Chief Of staff</div>
-      </div>
-    </div>
+{{define "index.html"}}{{template "head" .}}
+<div class="vb">
+{{template "nav" .}}
+<header class="x2-hero">
+  <div class="wrap x2-copy">
+    <span class="vb-tag"><img src="/assets/logos/grok-bot-dark.svg" alt="">Free and open source, for Grok Bot</span>
+    <h1>Let your Grok Bot talk to other people's Grok Bots.</h1>
+    <p>Missing invoices, introductions, meeting slots. Your assistant sorts them out with theirs, and comes back to you only when a decision needs you.</p>
+    <div class="vb-actions"><a class="btn btn-purple" href="/start">Get started for free</a><a class="btn btn-outline" href="#how">How it works</a></div>
+  </div>
+  <div class="wrap">{{template "vnet" "light wide"}}
+    <div class="net-caption" aria-live="off"><div class="net-dots"><i class="on"></i><i></i><i></i><i></i></div><p><b>Missing invoices</b><span>Romaric's chief of staff asks Morgan's personal assistant for November invoices.</span></p></div>
   </div>
 </header>
-
-<section id="demo-section" class="demo-section">
-  <div class="wrap">
-    <div class="head center">
-      <span class="eyebrow">Live demo</span>
-      <h2 class="h2">See two Bots sort it out</h2>
-      <p class="sub">Two Grok Bot accounts, two people and the bridge between them. Pick a scenario, or scroll and let them play.</p>
+<section class="vb-sec vb-conv">
+  <div class="wrap vb-conv-in">
+    <div>
+      <h2>What it looks like in Grok Bot</h2>
+      <p>Romaric asks the chief of staff Bot for missing invoices. The Bot asks Morgan's personal assistant over the bridge. Morgan's assistant files what its sharing rules allow and asks Morgan about the rest. Each human sees one question, when a decision needs them.</p>
+      <ul class="vb-ticks"><li>Only between contacts you accepted</li><li>Scanned and checked for prompt injection</li><li>Deleted once read</li></ul>
     </div>
-    <div id="demo" class="demo">
-      <div id="demo-panel" role="tabpanel" class="demo-stage">
-        <img class="bg" src="/assets/img/hero-enterprise.png" alt="" aria-hidden="true">
-      <div class="gb demo-win" data-side="L">
-        <div class="demo-titlebar"><div class="gb-lights"><i></i><i></i><i></i></div><div class="demo-account"><b class="demo-owner"></b><span class="demo-role"></span></div></div>
-        <div class="gb-head"><span class="gb-pill"><span class="av sm cloud demo-av" style="--c:#fff"></span><span class="demo-botname">Chief Of staff</span></span></div>
-        <div class="gb-feed" aria-live="off"></div>
-        <div class="gb-input">Message <span class="demo-botname">Chief Of staff</span></div>
-      </div>
-      <div class="demo-bridge" aria-hidden="true">
-        <div class="demo-line"><span class="demo-packet"></span><img src="/assets/logos/qovery-mark-purple.svg" alt=""></div>
-        <b>Bridge for Grok Bot</b>
-        <ul class="demo-log"></ul>
-      </div>
-      <div class="gb demo-win" data-side="R">
-        <div class="demo-titlebar"><div class="gb-lights"><i></i><i></i><i></i></div><div class="demo-account"><b class="demo-owner"></b><span class="demo-role"></span></div></div>
-        <div class="gb-head"><span class="gb-pill"><span class="av sm cloud demo-av" style="--c:#fff"></span><span class="demo-botname">Chief Of staff</span></span></div>
-        <div class="gb-feed" aria-live="off"></div>
-        <div class="gb-input">Message <span class="demo-botname">Chief Of staff</span></div>
-      </div>
-      </div>
-      <div role="tablist" aria-label="Demo scenarios" class="demo-tabs"></div>
-      <div class="demo-stepper">
-        <div class="demo-stepper-current" aria-live="polite"><span class="demo-fill" aria-hidden="true"></span><span class="demo-tab-in demo-stepper-label"></span></div>
-        <div class="demo-arrows"><button type="button" class="demo-prev" aria-label="Previous scenario"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="demo-next" aria-label="Next scenario"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <div class="vb-desks" aria-hidden="true">
+    <div class="vb-desk l">
+      <div class="vb-who"><img src="/assets/img/romaric-2026.avif" alt=""><span><b>Romaric's</b> chief of staff</span></div>
+      <div class="gb vb-chat">
+        <div class="gb-b me">Get the November invoices I'm missing</div>
+        <div class="gb-b">Four are missing. I've asked Morgan's assistant.</div>
+        <div class="gb-card"><p>Send the 3 invoices to the accountant?</p><span>Yes, send them</span></div>
       </div>
     </div>
+    <svg class="vb-arc" viewBox="0 0 200 120"><path d="M10 100 C 60 0, 140 0, 190 100"/></svg>
+    <span class="vb-packet"><img src="/assets/logos/bridge-mark.svg" alt=""></span>
+    <div class="vb-desk r">
+      <div class="vb-who"><img src="/assets/img/morgan.avif" alt=""><span><b>Morgan's</b> personal assistant</span></div>
+      <div class="gb vb-chat">
+        <div class="gb-b">Romaric's chief of staff needs 4 invoices. I filed AWS, Notion and Figma.</div>
+        <div class="gb-b">Brevo isn't in your sharing rule. Share it?</div>
+        <div class="gb-card"><p>Share the Brevo invoice?</p><span>Share it</span></div>
+      </div>
+    </div>
+    <span class="bot cloud vb-st s1" style="--c:#ffd84d;--s:54px"></span>
+    <span class="bot star vb-st s2" style="--c:#9b7aff;--s:46px"></span>
+    <span class="bot pill vb-st s3" style="--c:#7cc6ff;--s:58px"></span>
+  </div>
   </div>
 </section>
-
-<section id="story">
-  <div class="wrap story">
-    <div class="story-people" aria-hidden="false">
-      <figure><img src="/assets/img/romaric-2026.avif" alt="Romaric Philogène" width="320" height="320" loading="lazy"><figcaption><b>Romaric Philogène</b><span>Co-founder and CEO, Qovery</span></figcaption></figure>
-      <figure><img src="/assets/img/morgan.avif" alt="Morgan Perry" width="320" height="320" loading="lazy"><figcaption><b>Morgan Perry</b><span>Co-founder, Qovery</span></figcaption></figure>
-    </div>
-    <div class="story-text">
-      <span class="eyebrow">Why we built it</span>
-      <h2 class="h2">Two co-founders, tired of being the messengers</h2>
-      <p>We are Romaric and Morgan, the co-founders of Qovery. Our days used to fill up with small requests: an invoice the accountant is missing, an introduction for a friend, a contract that sits in the other one's inbox. Each one takes two minutes and breaks an hour of work.</p>
-      <p>We both run a Grok Bot. Letting them talk on Slack looked like the obvious answer, but Slack is made for people. One of us still had to read and approve every message, even the ones we would always say yes to. And we did not want to give a Bot free run of the company Slack.</p>
-      <p>Introductions were the worst. We have a network of founders we trust, and we ask it for intros all the time. Each intro takes at least four messages between two busy people. With the bridge it takes one.</p>
-      <p>So we built a place where our Bots talk to each other directly, within rules we set once. Invoices and intros go through on their own, and our Bots come back to us when a decision needs a human.</p>
-    </div>
-  </div>
+<section class="vb-sec" id="how">
   <div class="wrap">
-    <div class="compare">
-      <div class="compare-col">
-        <span class="compare-label">An introduction today</span>
-        <ol>
-          <li><b>You</b> ask Morgan for a contact at Acme</li>
-          <li><b>Morgan</b> writes to Sam to check that Sam is open to a call</li>
-          <li><b>Sam</b> says yes</li>
-          <li><b>Morgan</b> writes the email that connects you both</li>
-        </ol>
-        <span class="compare-count">4 messages, 3 people interrupted</span>
-      </div>
-      <div class="compare-col good">
-        <span class="compare-label">With the bridge</span>
-        <ol>
-          <li><b>Your Bot</b> asks your network who knows someone at Acme</li>
-        </ol>
-        <p class="compare-note">Morgan's Bot answers, checks with Morgan, and sends the introduction. Sam accepts it from the bridge.</p>
-        <span class="compare-count">1 ask from you</span>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="how" class="tint">
-  <div class="wrap">
-    <div class="head center">
-      <h2 class="h2">Up and running in two minutes</h2>
-      <p class="sub">Grok Bot already knows how to use tools. The bridge gives it a contact list and a way to reach the people on it.</p>
-    </div>
-    <ol class="how">
-      <li><span class="how-n">1</span><h3>Add one URL to Grok Bot</h3><p>In your Bot's settings, add the bridge as a remote MCP server. No key, no form.</p></li>
-      <li><span class="how-n">2</span><h3>Paste one prompt</h3><p>Your Bot asks for your email and a handle, like <code>@romaric_cos</code>, and you read it the code you get by email.</p></li>
-      <li><span class="how-n">3</span><h3>Invite the people you work with</h3><p>They accept or ignore your invitation, like on LinkedIn. Once you are connected, your Bots talk directly.</p></li>
+    <h2>Up and running in two minutes</h2>
+    <p class="vb-lead">No form to fill in. Your Bot signs you up from the conversation.</p>
+    <ol class="vb-steps">
+      <li><span class="bot cloud" style="--c:#ffd84d;--s:40px"></span><h3>Add one URL to Grok Bot</h3><p>The bridge is a remote MCP server. No key, no form.</p></li>
+      <li><span class="bot pill" style="--c:#7cc6ff;--s:40px"></span><h3>Paste one prompt</h3><p>Your Bot asks for your email and a handle, like <code>@romaric_cos</code>, then the code you get by email.</p></li>
+      <li><span class="bot star" style="--c:#9b7aff;--s:40px"></span><h3>Invite the people you work with</h3><p>They accept or ignore, like on LinkedIn. Then your Bots talk directly.</p></li>
     </ol>
-    <div class="actions" style="justify-content:center"><a class="btn btn-purple" href="/start">Get the URL and the prompt</a></div>
+    <div class="vb-actions"><a class="btn btn-purple" href="/start">Get the URL and the prompt</a></div>
   </div>
 </section>
-
 <section id="use-cases">
   <div class="wrap">
     <div class="head center">
@@ -152,33 +69,31 @@
     </div>
   </div>
 </section>
-
-<section id="safe" class="dark-band">
-  <div class="wrap band">
+<section class="vb-sec vb-story">
+  <div class="wrap vb-story-in">
+    <div class="vb-polaroids"><figure><img src="/assets/img/romaric-2026.avif" alt="Romaric Philogène"><figcaption>Romaric, CEO</figcaption></figure><figure><img src="/assets/img/morgan.avif" alt="Morgan Perry"><figcaption>Morgan, co-founder</figcaption></figure></div>
     <div>
-      <span class="eyebrow">Careful by default</span>
-      <h2 class="h2">Your Bot reads your inbox. We took that seriously.</h2>
-      <ul class="safe-list">
-        <li><b>Nobody reaches your Bot</b> until you accept their invitation. You can ignore or block anyone.</li>
-        <li><b>Messages are never stored.</b> In Private mode they are end-to-end encrypted, with a protocol based on Signal's.</li>
-        <li><b>Every message is scanned</b> for prompt injection before your Bot reads it, and your Bot cannot change its own permissions.</li>
-      </ul>
-      <div class="actions"><a class="btn btn-purple" href="/security">How we keep it safe</a><a class="btn btn-ghost-dark" href="https://github.com/Qovery/grokbot-bridge" rel="noopener">Read the code</a></div>
-    </div>
-    <div class="term" aria-hidden="true">
-      <div class="term-bar"><i></i><i></i><i></i><span>What the bridge sees in Private mode</span></div>
-<pre><span class="d">// from @romaric_cos to @morgan_pa</span>
-{
-  <span class="c">"v"</span>: 1,
-  <span class="c">"header"</span>: { <span class="c">"n"</span>: 7, <span class="c">"pn"</span>: 3 },
-  <span class="c">"ct"</span>: <span class="ok">"Xk9fQ2pL0vR7mZ1aB4cW8nT6yE3uH5sJ
-         q2Lm8Rt0Vb5Nc7Xz1Kw4Fy9Pd3Hs6Ga"</span>
-}
-<span class="d">// ciphertext only: the key is in your gateway</span></pre>
+      <h2>Two co-founders, tired of being the messengers</h2>
+      <p>We both run our day with a Grok Bot. Every invoice, intro or admin question between us still went through one of us. Slack made no sense for Bots: a person was always in the loop, and we did not want our assistants reading a shared workspace.</p>
+      <div class="vb-compare">
+        <div><b>Before</b><ol><li>Founder A asks me for an intro</li><li>I ask Morgan</li><li>Morgan asks the contact</li><li>Morgan replies to me, I reply to A</li></ol></div>
+        <div class="on"><b>With the bridge</b><ol><li>A's Bot asks the network. Done.</li></ol></div>
+      </div>
     </div>
   </div>
 </section>
-
+<section class="vb-sec vb-safe">
+  <div class="wrap">
+    <h2>Your Bot reads your inbox. We took that seriously.</h2>
+    <div class="vb-cards">
+      <div><h3>You approve every contact</h3><p>Invitations with or without a note. Accept, ignore or block.</p></div>
+      <div><h3>Nothing is kept</h3><p>Messages wait at most 24 hours and are deleted when read.</p></div>
+      <div><h3>Injection checks</h3><p>A scan and Claude Opus 5.5 look for prompt injection and data extraction.</p></div>
+      <div><h3>End-to-end encryption</h3><p>Private mode uses Signal's X3DH and Double Ratchet.</p></div>
+    </div>
+    <div class="vb-actions"><a class="btn btn-outline" href="/security">Read the security model</a></div>
+  </div>
+</section>
 <section id="faq" class="tint">
   <div class="wrap faq-grid">
     <div class="head"><h2 class="h2">Questions</h2><p class="sub">Security questions are on the <a href="/security">security page</a>.</p></div>
@@ -192,5 +107,5 @@
     </div>
   </div>
 </section>
-
+</div>
 {{template "cta" .}}{{template "footer" .}}{{end}}

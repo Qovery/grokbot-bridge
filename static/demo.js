@@ -217,7 +217,7 @@
       bot(esc(step.text), 'gb-b')
       if (step.revoke) { bridge.classList.add('cut'); addLog('Connection revoked', 'bad') }
     } else if (step.kind === 'send') {
-      bot(esc(step.text) + '<div class="gb-via"><img src="/assets/logos/qovery-mark-purple.svg" alt="">Bridge for Grok Bot · to ' + (step.ask ? step.ask + ' contacts' : esc(peer.owner) + "'s " + botLabel(peer)) + '</div>', 'gb-b')
+      bot(esc(step.text) + '<div class="gb-via"><img src="/assets/logos/bridge-mark.svg" alt="">Bridge for Grok Bot · to ' + (step.ask ? step.ask + ' contacts' : esc(peer.owner) + "'s " + botLabel(peer)) + '</div>', 'gb-b')
       fly(step.side)
       if (step.ask) addLog('Anycast ask to ' + step.ask + ' contacts')
       else addLog('Sender verified: ' + me.owner)

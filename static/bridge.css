@@ -564,3 +564,22 @@ footer.site .fine { flex-basis: 100%; margin: 8px 0 0; font-size: 13px; color: v
 .start-side .card h3 { margin: 0; font: 500 16px/24px var(--f-body); }
 .start-side .card p { margin: 6px 0 0; font-size: 15px; }
 .start-side .more { margin-top: 12px; font-size: 15px; }
+
+/* Light site (Nov 2026): one light look everywhere, the Bridge mark in the header. */
+nav.top, nav.top.light { position: sticky; top: 0; background: rgba(255,255,255,.88); backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid var(--w-border); }
+.brand { color: var(--w-ink); gap: 9px; font-size: 17px; }
+.brand img { height: 30px; width: 30px; }
+.brand .for { color: var(--w-tertiary); font-weight: 400; }
+@media (max-width: 480px) { .brand .for { display: none; } }
+nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:not(.btn):hover, nav .links a[aria-current] { color: var(--w-ink); }
+.w-hero { color: var(--w-ink); background: linear-gradient(#fff, var(--w-tint)); border-bottom: 1px solid var(--w-tint-border); padding: 72px 0 64px; }
+@media (min-width: 1024px) { .w-hero { padding-top: 88px; } }
+.w-hero > img.bg { display: none; }
+.w-hero .hl { color: var(--w-brand); } .w-hero .sub { color: var(--w-secondary); }
+.badge { font: 500 13px var(--f-body); letter-spacing: 0; text-transform: none; background: #fff; border-color: var(--w-tint-border); color: var(--w-deep); }
+.badge i { background: var(--w-brand); }
+.w-closing { background: radial-gradient(60% 90% at 50% 100%, var(--w-brand-100), #fff 70%); color: var(--w-ink); }
+.w-closing > img { display: none; }
+.w-card { border-radius: 20px; box-shadow: 0 24px 50px -20px rgba(55,0,135,.3); text-align: center; }
+.w-card .card-mark { width: 56px; height: 56px; margin: 0 auto 16px; }
+.w-card .actions { justify-content: center; }
