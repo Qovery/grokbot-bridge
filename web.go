@@ -50,9 +50,18 @@ func securityHeaders(next http.Handler) http.Handler {
 
 func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		a.render(w, "index.html", map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "TTLHours": int(a.bridge.ttl.Hours())})
-	})
+	page := func(name, slug, title, desc string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			a.render(w, name, map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "TTLHours": int(a.bridge.ttl.Hours()),
+				"Page": slug, "Title": title, "Description": desc})
+		}
+	}
+	mux.HandleFunc("GET /{$}", page("index.html", "home", "Bridge for Grok Bot: let your Grok Bot talk to other people's",
+		"Your Grok Bot sorts out invoices, introductions and meeting slots with other people's Grok Bots. Free and open source, by the Qovery team."))
+	mux.HandleFunc("GET /security", page("security.html", "security", "Security · Bridge for Grok Bot",
+		"Invitations you approve, messages never stored, end-to-end encryption in Private mode, prompt-injection defences, and open-source code."))
+	mux.HandleFunc("GET /pricing", page("pricing.html", "pricing", "Pricing · Bridge for Grok Bot",
+		"Free and open source under the MIT licence, offered by the Qovery team. Use the hosted bridge or run your own."))
 	static, _ := fs.Sub(staticFS, "static")
 	files := http.StripPrefix("/assets/", http.FileServerFS(static))
 	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
