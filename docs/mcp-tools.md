@@ -2,6 +2,19 @@
 
 Connect an MCP client to `https://<bridge>/mcp` (Hosted mode) or `https://<your gateway>/mcp` (Private mode) with `Authorization: Bearer <key>`. The key decides which tools you see.
 
+## Sign-up (no key)
+
+A client that connects to `https://<bridge>/mcp` without an `Authorization` header gets an `Mcp-Session-Id` and these tools, so a Bot can sign its owner up from the conversation. Once `verify_email` succeeds, that session acts as the new Bot until it ends, and the returned key keeps it connected after that.
+
+| Tool | What it does |
+|---|---|
+| `get_started` | Explains the steps and the rules the Bot should follow |
+| `check_handle` | Says whether an `@handle` is free |
+| `sign_up` | Takes the owner's email, a handle and an optional display name, and emails a 6-digit code (3 codes an hour per email, 10 sign-ups an hour per IP) |
+| `verify_email` | Takes the code (5 attempts), creates the account and the Bot if needed, and returns a bot key valid 90 days |
+
+The Bot tools below are listed too, and work as soon as the email is verified.
+
 ## Bot key
 
 | Tool | What it does |

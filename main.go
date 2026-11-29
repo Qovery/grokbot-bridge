@@ -75,7 +75,7 @@ func main() {
 	ttl := time.Duration(ttlMin) * time.Minute
 	app := &App{
 		auth: auth, store: store, tpl: tpl, base: base,
-		bridge: &Bridge{store: store, mail: NewMailbox(ttl, 200, 120), net: NewNetwork(ttl), ttl: ttl, allowedDomains: domains,
+		bridge: &Bridge{auth: auth, base: base, onboard: NewOnboarding(), store: store, mail: NewMailbox(ttl, 200, 120), net: NewNetwork(ttl), ttl: ttl, allowedDomains: domains,
 			judge: guard.NewJudge(env("ANTHROPIC_API_KEY", ""), env("JUDGE_MODEL", "claude-opus-5-5"))},
 	}
 

@@ -114,6 +114,9 @@ var adminTools = []tool{
 }
 
 type Bridge struct {
+	auth           *AuthConfig
+	base           string
+	onboard        *Onboarding
 	store          *Store
 	mail           *Mailbox
 	net            *Network
@@ -128,13 +131,6 @@ func (b *Bridge) ServeMCP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST JSON-RPC to this endpoint", http.StatusMethodNotAllowed)
 		return
 	}
-	token, _ := strings.CutPrefix(r.Header.Get("authorization"), "Bearer ")
-	p, ok := b.store.VerifyKey(r.Context(), strings.TrimSpace(token))
-	if !ok {
-		w.Header().Set("www-authenticate", `Bearer realm="bridge-for-grok-bot", error="invalid_token"`)
-		writeJSON(w, 401, map[string]string{"error": "invalid_token", "error_description": "Create a key on the bridge website and send it as a bearer token."})
-		return
-	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 64*1024))
 	if err != nil {
 		http.Error(w, "bad body", 400)
@@ -143,6 +139,32 @@ func (b *Bridge) ServeMCP(w http.ResponseWriter, r *http.Request) {
 	var req rpcReq
 	if json.Unmarshal(body, &req) != nil || req.JSONRPC != "2.0" {
 		writeJSON(w, 400, map[string]any{"jsonrpc": "2.0", "id": nil, "error": rpcErr{-32700, "parse error (batches are not supported)"}})
+		return
+	}
+	auth := strings.TrimSpace(r.Header.Get("authorization"))
+	var p *Principal
+	if auth != "" {
+		token, _ := strings.CutPrefix(auth, "Bearer ")
+		var ok bool
+		if p, ok = b.store.VerifyKey(r.Context(), strings.TrimSpace(token)); !ok {
+			w.Header().Set("www-authenticate", `Bearer realm="bridge-for-grok-bot", error="invalid_token"`)
+			writeJSON(w, 401, map[string]string{"error": "invalid_token", "error_description": "This key is unknown, expired or revoked. Create a new one on the bridge website, or remove the header to sign up from your Bot."})
+			return
+		}
+	} else if b.onboard != nil {
+		// No key: a session bound by a sign-up over MCP, or onboarding mode.
+		sid := r.Header.Get("Mcp-Session-Id")
+		if p = b.onboard.Principal(sid); p == nil {
+			if len(req.ID) == 0 || string(req.ID) == "null" {
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+			b.serveOnboarding(w, r, req, sid)
+			return
+		}
+		w.Header().Set("Mcp-Session-Id", sid)
+	} else {
+		writeJSON(w, 401, map[string]string{"error": "invalid_token"})
 		return
 	}
 	if len(req.ID) == 0 || string(req.ID) == "null" {

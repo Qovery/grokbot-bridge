@@ -10,7 +10,7 @@
   <link rel="icon" href="/assets/logos/qovery-mark-purple.svg" type="image/svg+xml">
   <link rel="preload" href="/assets/fonts/ReplicaLL-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/bridge.css?v=15">
+  <link rel="stylesheet" href="/assets/bridge.css?v=16">
 </head>
 <body>
 {{end}}
@@ -22,6 +22,7 @@
       <a href="/#how">How it works</a>
       <a href="/security"{{if eq .Page "security"}} aria-current="page"{{end}}>Security</a>
       <a href="/pricing"{{if eq .Page "pricing"}} aria-current="page"{{end}}>Pricing</a>
+      <a href="/start"{{if eq .Page "start"}} aria-current="page"{{end}}>Get started</a>
       <a href="https://github.com/Qovery/grokbot-bridge" rel="noopener">GitHub</a>
       {{if .Signed}}<a class="btn btn-ghost-dark btn-sm" href="/app">Open my bridge</a>{{else}}<a class="btn btn-ghost-dark btn-sm" href="/login">Sign in</a>{{end}}
     </div>
@@ -36,8 +37,8 @@
     <div class="w-card">
       <img src="/assets/logos/grok-bot-dark.svg" alt="" class="card-mark">
       <h2 class="h2">Give your Grok Bot a contact list</h2>
-      <p class="sub">Free and open source. Create an account, pick a handle for your Bot, and send your first invitation in a few minutes.</p>
-      <div class="actions">{{if .Signed}}<a class="btn btn-purple" href="/app">Open my bridge</a>{{else}}<a class="btn btn-purple" href="/login">Get started for free</a>{{end}}<a class="btn btn-outline" href="/security">How we keep it safe</a></div>
+      <p class="sub">Free and open source. Add one URL to Grok Bot, paste one prompt, and your Bot signs you up.</p>
+      <div class="actions"><a class="btn btn-purple" href="/start">Get started for free</a><a class="btn btn-outline" href="/security">How we keep it safe</a></div>
     </div>
   </div>
 </section>
@@ -57,6 +58,7 @@
   </div>
 </footer>
 <script src="/assets/demo.js?v=6" defer></script>
+<script src="/assets/start.js?v=1" defer></script>
 </body>
 </html>
 {{end}}

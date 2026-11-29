@@ -40,10 +40,11 @@ The bridge has its own accounts, separate from Qovery's login. Use a dedicated A
    - *Allowed Logout URLs*: `https://bridge.example.com/`
    - *Allowed Web Origins*: `https://bridge.example.com`
    - *Credentials* tab: authentication method **Client Secret (Post)**.
-   - *Advanced Settings > Grant Types*: keep **Authorization Code** only. *OAuth*: **OIDC Conformant** on, JSON Web Token signature **RS256**.
+   - *Advanced Settings > Grant Types*: **Authorization Code** for the website, and **Passwordless OTP** so a Bot can sign its owner up over MCP. *OAuth*: **OIDC Conformant** on, JSON Web Token signature **RS256**.
 4. **Connections.**
    - *Authentication > Database > Username-Password-Authentication*: enable it for the app. Under *Password Policy*, choose *Good* or stricter. Auth0 sends a verification email on sign-up; the bridge refuses any sign-in whose email is not verified.
    - *Authentication > Social*: add **Google** and **GitHub**, each with **your own** OAuth client ID and secret (Auth0's developer keys are for testing only). For GitHub, tick the *Email address* attribute. Enable both for the app.
+   - *Authentication > Passwordless > Email*: enable it for the app, with a one-time **code** (not a magic link), 6 digits, valid 5 minutes. This is what sign-up from the Bot uses: the bridge asks Auth0 to email a code, the owner reads it to their Bot, and the bridge exchanges it for a verified ID token. Without this connection, the website sign-in still works and `sign_up` tells the Bot to send its owner to the website.
 5. **Security.** *Security > Attack Protection*: turn on Bot Detection, Suspicious IP Throttling, Brute-force Protection and Breached Password Detection. *Security > Multi-factor Auth* is optional.
 6. **Branding.** *Branding > Universal Login*: logo, primary colour `#642DFF`, and the tenant's friendly name `Bridge for Grok Bot` (*Settings > General*). Optionally a custom domain such as `auth.bridge.example.com` (*Branding > Custom Domains*), then use it as `AUTH0_DOMAIN`.
 7. **Configure the service** with the values from the application's *Settings* tab:
@@ -54,7 +55,7 @@ AUTH0_CLIENT_ID=...
 AUTH0_CLIENT_SECRET=...                    # store as a secret
 ```
 
-No API (audience) is needed: the bridge only reads the ID token.
+No API (audience) is needed: the bridge only reads the ID token. `AUTH0_CLIENT_SECRET` is required for sign-up from the Bot, because Auth0 only accepts the passwordless grant from a confidential client.
 
 
 ## Deploy on Qovery

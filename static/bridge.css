@@ -547,3 +547,20 @@ nav .links a[aria-current="page"] { opacity: 1; text-decoration: underline; text
 .plan .actions { margin-top: auto; padding-top: 24px; }
 footer.site .fine { flex-basis: 100%; margin: 8px 0 0; font-size: 13px; color: var(--w-tertiary); }
 @media (min-width: 1100px) { .fgrid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* Get started */
+.start { display: grid; gap: 32px; align-items: start; }
+@media (min-width: 1024px) { .start { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 48px; } }
+.start-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 24px; }
+.start-steps > li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 16px; padding: 24px; border: 1px solid var(--w-border); border-radius: 12px; background: #fff; box-shadow: var(--w-shadow-xs); }
+.start-steps h2 { margin: 2px 0 0; font: 500 18px/28px var(--f-body); }
+.start-steps p { margin: 6px 0 0; color: var(--w-secondary); line-height: 24px; }
+.copybox { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 10px 10px 10px 14px; border: 1px solid var(--w-tint-border); border-radius: 10px; background: var(--w-tint); }
+.copybox code { flex: 1; background: none; padding: 0; font-size: 14px; color: var(--w-ink); overflow-wrap: anywhere; }
+.copybox.tall { flex-direction: column; align-items: stretch; }
+.copybox pre { margin: 0; white-space: pre-wrap; font: 400 13.5px/22px var(--f-code); color: var(--w-ink); }
+.copybox.tall .btn { align-self: flex-start; }
+.start-side { display: grid; gap: 16px; }
+.start-side .card h3 { margin: 0; font: 500 16px/24px var(--f-body); }
+.start-side .card p { margin: 6px 0 0; font-size: 15px; }
+.start-side .more { margin-top: 12px; font-size: 15px; }

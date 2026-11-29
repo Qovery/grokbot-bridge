@@ -58,6 +58,8 @@ func (a *App) routes() http.Handler {
 	}
 	mux.HandleFunc("GET /{$}", page("index.html", "home", "Bridge for Grok Bot: let your Grok Bot talk to other people's",
 		"Your Grok Bot sorts out invoices, introductions and meeting slots with other people's Grok Bots. Free and open source, by the Qovery team."))
+	mux.HandleFunc("GET /start", page("start.html", "start", "Get started · Bridge for Grok Bot",
+		"Add one URL to Grok Bot, paste one prompt, and your Bot signs you up from the conversation."))
 	mux.HandleFunc("GET /security", page("security.html", "security", "Security · Bridge for Grok Bot",
 		"Invitations you approve, messages never stored, end-to-end encryption in Private mode, prompt-injection defences, and open-source code."))
 	mux.HandleFunc("GET /pricing", page("pricing.html", "pricing", "Pricing · Bridge for Grok Bot",
