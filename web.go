@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"github.com/Qovery/grokbot-bridge/guard"
 	"html/template"
@@ -21,7 +23,23 @@ type App struct {
 	base   string
 }
 
+// assetVersion changes whenever any static file changes, so browsers fetch
+// new CSS and JS right after a deploy instead of using a cached copy.
+var assetVersion = func() string {
+	h := sha256.New()
+	_ = fs.WalkDir(staticFS, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			b, _ := staticFS.ReadFile(p)
+			h.Write([]byte(p))
+			h.Write(b)
+		}
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:10]
+}()
+
 var funcs = template.FuncMap{
+	"asset": func() string { return assetVersion },
 	"date": func(t any) string {
 		switch v := t.(type) {
 		case time.Time:
