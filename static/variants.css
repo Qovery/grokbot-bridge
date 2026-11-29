@@ -156,3 +156,62 @@
 .vc-foot { padding: 28px 20px; color: var(--w-tertiary); font-size: 13px; text-align: center; }
 .vb-desk.r { display: flex; flex-direction: column-reverse; } .vb-desk.r .vb-who { margin: 10px 0 0 6px; }
 .vb-arc { display: none; } .vb-packet { left: 30%; top: 66%; }
+
+/* ---------- B1-B3: the network graph as the hero, on B's light page ---------- */
+.net { --n-bg: #fff; --n-border: var(--w-border); --n-text: var(--w-ink); --n-dim: var(--w-tertiary); --n-line: var(--w-brand);
+  position: relative; height: 440px; }
+.net.dark { --n-bg: #131316; --n-border: rgba(255,255,255,.08); --n-text: #fff; --n-dim: #8b8b94; --n-line: #9b7aff; }
+.net-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.net-lines path { fill: none; stroke: var(--n-line); stroke-opacity: .55; stroke-width: 1.5; stroke-dasharray: 4 6; vector-effect: non-scaling-stroke; }
+@media (prefers-reduced-motion: no-preference) { .net-lines path { animation: dash 2.4s linear infinite; } }
+.net-hub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 128px; height: 128px; border-radius: 50%; display: grid; place-content: center; justify-items: center; gap: 2px;
+  background: radial-gradient(circle, #fff, #f3eeff 70%); border: 1px solid var(--w-brand-100); box-shadow: 0 0 0 10px rgba(100,45,255,.06), 0 20px 50px -10px rgba(100,45,255,.45); z-index: 2; }
+.net.dark .net-hub { background: radial-gradient(circle, #1b1230, #0d0b14 70%); border-color: rgba(155,122,255,.35); box-shadow: 0 0 0 10px rgba(100,45,255,.08), 0 0 70px rgba(100,45,255,.5); }
+.net-hub img { width: 30px; } .net-hub b { font: 400 19px var(--f-head); color: var(--n-text); } .net-hub small { font: 400 10.5px var(--f-mono); color: var(--n-dim); }
+.net-node { position: absolute; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 9px 13px 9px 9px; border-radius: 14px; background: var(--n-bg); border: 1px solid var(--n-border); box-shadow: 0 12px 28px -10px rgba(28,22,47,.25); }
+.net-node .bot { --s: 32px; }
+.net.light .net-node .bot[style*="#fff"] { --c: #1c162f !important; } .net.light .net-node .bot[style*="#fff"]::before, .net.light .net-node .bot[style*="#fff"]::after { background: #fff; }
+.net-node b { display: block; font: 500 13.5px var(--f-mono); color: var(--n-text); white-space: nowrap; } .net-node small { display: block; font-size: 12px; color: var(--n-dim); white-space: nowrap; }
+.net-node.sm { padding: 5px 12px 5px 5px; border-radius: 99px; } .net-node.sm .bot { --s: 22px; } .net-node.sm b { font-size: 12px; }
+.net .n1 { left: 0; top: 14%; } .net .n2 { left: 2%; top: 70%; } .net .n3 { right: 0; top: 12%; } .net .n4 { right: 2%; top: 72%; }
+.net .n5 { left: 30%; top: 0; } .net .n6 { right: 30%; bottom: 0; }
+@media (prefers-reduced-motion: no-preference) { .net-node { animation: bob 5s ease-in-out infinite; } .net .n2, .net .n4 { animation-delay: -2.5s; } .net .n5, .net .n6 { animation-delay: -1.2s; } }
+@media (max-width: 760px) {
+  .net { height: 470px; } .net-lines, .net-node.sm { display: none; }
+  .net-node { left: 50% !important; right: auto !important; transform: translateX(-50%); animation: none !important; }
+  .net .n1 { top: 0; } .net .n2 { top: 16%; } .net .n3 { top: 72%; } .net .n4 { top: 88%; }
+}
+
+/* B1: graph beside the copy, on a tinted panel */
+.x1 { grid-template-columns: 1fr; } @media (min-width: 1024px) { .x1 { grid-template-columns: .9fr 1.1fr; } }
+.x1-panel { padding: 28px 20px; border-radius: 28px; background: radial-gradient(70% 70% at 50% 50%, #ece4ff, #f7f4ff 55%, #fff); border: 1px solid var(--w-tint-border); }
+.x1 .net .n2 small, .x1 .net .n4 small { display: none; }
+
+/* B2: centred copy, wide graph underneath */
+.x2-hero { padding: 56px 0 24px; background: linear-gradient(#fff, var(--w-tint)); border-bottom: 1px solid var(--w-tint-border); }
+.x2-copy { text-align: center; display: flex; flex-direction: column; align-items: center; }
+.x2-copy h1 { margin-top: 22px; font-size: 42px; line-height: 1.06; max-width: 980px; } @media (min-width: 1024px) { .x2-copy h1 { font-size: 66px; } }
+.x2-copy h1 em { font-style: normal; color: var(--w-brand); background: linear-gradient(transparent 62%, #ffe58a 62%, #ffe58a 90%, transparent 90%); }
+.x2-copy > p { font-size: 19px; line-height: 30px; color: var(--w-secondary); max-width: 620px; margin: 20px 0 0; }
+.x2-copy .vb-actions { justify-content: center; }
+.x2-hero .net { height: 400px; margin: 40px auto 0; max-width: 1080px; }
+@media (min-width: 900px) { .x2-hero .net .n1 { left: 4%; } .x2-hero .net .n2 { left: 8%; } .x2-hero .net .n3 { right: 4%; } .x2-hero .net .n4 { right: 8%; } }
+
+/* B3: graph inside a dark Grok Bot window on the light page */
+.x3 { grid-template-columns: 1fr; } @media (min-width: 1024px) { .x3 { grid-template-columns: .9fr 1.1fr; } }
+.x3-win { border-radius: 18px; overflow: hidden; background: #0b0b0d radial-gradient(60% 60% at 50% 55%, rgba(100,45,255,.35), transparent 70%); box-shadow: 0 40px 80px -24px rgba(28,22,47,.55), 0 0 0 1px rgba(28,22,47,.1); }
+.x3-bar { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,.07); font-size: 13px; color: #cfcfd6; }
+.x3-bar em { margin-left: auto; font: 500 12px var(--f-mono); font-style: normal; color: #34c56a; }
+.x3-bar em::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #34c56a; box-shadow: 0 0 8px #34c56a; }
+.x3-win .net { margin: 20px 18px 24px; height: 420px; }
+.x3 .net .n2 small, .x3 .net .n4 small { display: none; }
+
+/* The conversation, further down the page */
+.vb-conv { background: var(--w-tint); border-block: 1px solid var(--w-tint-border); }
+.vb-conv-in { display: grid; gap: 40px; align-items: center; } @media (min-width: 1024px) { .vb-conv-in { grid-template-columns: .8fr 1.2fr; } }
+.vb-conv-in > div > p { font-size: 17px; line-height: 1.65; color: var(--w-secondary); margin: 18px 0 0; }
+.vb-ticks { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 8px; color: var(--w-secondary); } .vb-ticks li::before { content: "✓"; color: var(--w-brand); margin-right: 10px; font-weight: 600; }
+.vb-conv .vb-desks { background: #fff; }
+.vswitch .old { margin-left: 10px; color: var(--w-tertiary); }
+@media (min-width: 900px) { .x2-hero .net .n1 { left: 7%; } .x2-hero .net .n2 { left: 6%; } .x2-hero .net .n3 { right: 7%; } .x2-hero .net .n4 { right: 2%; } }
+.net-hub { width: 140px; height: 140px; }
