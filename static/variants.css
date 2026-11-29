@@ -215,3 +215,33 @@
 .vswitch .old { margin-left: 10px; color: var(--w-tertiary); }
 @media (min-width: 900px) { .x2-hero .net .n1 { left: 7%; } .x2-hero .net .n2 { left: 6%; } .x2-hero .net .n3 { right: 7%; } .x2-hero .net .n4 { right: 2%; } }
 .net-hub { width: 140px; height: 140px; }
+
+/* B2 motion: packets, bubbles and the scene caption */
+.net-packet { position: absolute; left: -7px; top: -7px; z-index: 4; width: 14px; height: 14px; border-radius: 50%; background: var(--w-brand); box-shadow: 0 0 0 4px rgba(100,45,255,.18), 0 0 18px rgba(100,45,255,.6); pointer-events: none; }
+.net-hub { transition: box-shadow .3s, transform .3s; }
+.net-hub.scan { transform: translate(-50%, -50%) scale(1.06); box-shadow: 0 0 0 14px rgba(100,45,255,.12), 0 0 0 28px rgba(100,45,255,.05), 0 20px 60px -6px rgba(100,45,255,.6); }
+.net-node { transition: box-shadow .3s, border-color .3s; }
+.net-node.lit { border-color: var(--w-brand-300); box-shadow: 0 0 0 4px var(--w-brand-100), 0 12px 28px -10px rgba(100,45,255,.45); }
+.net-lines path { transition: stroke-opacity .3s, stroke-width .3s; } .net-lines path.lit { stroke-opacity: 1; stroke-width: 2.5; }
+.net-bubble { position: absolute; z-index: 5; max-width: 270px; padding: 9px 13px; border-radius: 14px; font-size: 13.5px; line-height: 1.4; box-shadow: 0 12px 28px -10px rgba(28,22,47,.4); opacity: 0; transform: translateY(6px) scale(.97); transition: opacity .35s, transform .35s; pointer-events: none; }
+.net-bubble.below { transform: translateY(-6px) scale(.97); }
+.net-bubble.in { opacity: 1; transform: none; }
+.net-bubble.q { background: #1c162f; color: #fff; }
+.net-bubble.human { background: #fff6cc; color: #5c4400; border: 1px solid #f5d48f; }
+.net-bubble.human::before { content: "Asking the human · "; font-weight: 600; }
+.net-caption { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 18px auto 8px; text-align: center; min-height: 64px; }
+.net-caption p { margin: 0; font-size: 15px; color: var(--w-secondary); } .net-caption b { font-weight: 600; color: var(--w-ink); margin-right: 8px; }
+.net-dots { display: flex; gap: 6px; } .net-dots i { width: 22px; height: 4px; border-radius: 99px; background: var(--w-brand-100); transition: background .3s; } .net-dots i.on { background: var(--w-brand); }
+@media (max-width: 760px) { .net-bubble { max-width: 220px; font-size: 12.5px; } }
+.net-packet { transition: opacity .3s; } .net-packet.done { opacity: 0; }
+/* B2 on phones: the four Bots in the corners, the bridge in the middle */
+@media (max-width: 760px) {
+  .x2-hero .net { height: 430px; }
+  .x2-hero .net-node { transform: none; padding: 7px 10px 7px 7px; }
+  .x2-hero .net-node small { display: none; } .x2-hero .net-node b { font-size: 12px; } .x2-hero .net-node .bot { --s: 24px; }
+  .x2-hero .net .n1 { left: 0 !important; top: 0; } .x2-hero .net .n3 { left: auto !important; right: 0 !important; top: 0; }
+  .x2-hero .net .n2 { left: 0 !important; top: auto; bottom: 0; } .x2-hero .net .n4 { left: auto !important; right: 0 !important; top: auto; bottom: 0; }
+  .x2-hero .net-hub { width: 120px; height: 120px; }
+  .x2-hero .net-bubble { max-width: 200px; }
+}
+.net-hub small { white-space: nowrap; } @media (max-width: 760px) { .x2-hero .net-hub small { font-size: 9px; } }
