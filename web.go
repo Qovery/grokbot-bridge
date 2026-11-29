@@ -65,6 +65,16 @@ func (a *App) routes() http.Handler {
 			h(w, r)
 		})
 	}
+	mux.HandleFunc("GET /preview/logos", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", "noindex")
+		a.render(w, "variant_logos.html", map[string]any{"Page": "logos", "Title": "Logo preview · Bridge for Grok Bot", "Logos": []map[string]string{
+			{"N": "1", "Name": "The arch", "Idea": "Two Bots at either end of a dotted bridge, with the relay at the top."},
+			{"N": "2", "Name": "Two heads", "Idea": "Two Grok Bot characters leaning into each other, mid-conversation."},
+			{"N": "3", "Name": "Linked bubbles", "Idea": "Two chat bubbles hooked together like chain links: messages that connect."},
+			{"N": "4", "Name": "The hub", "Idea": "The bridge is a Bot itself, in the middle of the network graph from the home page."},
+			{"N": "5", "Name": "Bridge Bot", "Idea": "A Grok Bot shaped like a bridge, with a face at each end looking both ways."},
+		}})
+	})
 	mux.HandleFunc("GET /start", page("start.html", "start", "Get started · Bridge for Grok Bot",
 		"Add one URL to Grok Bot, paste one prompt, and your Bot signs you up from the conversation."))
 	mux.HandleFunc("GET /security", page("security.html", "security", "Security · Bridge for Grok Bot",
