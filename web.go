@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/Qovery/grokbot-bridge/guard"
 	"html/template"
 	"io/fs"
 	"log"
@@ -100,7 +101,7 @@ type linkView struct {
 	PeerHandle string
 	PeerDomain string
 	Note       string
-	Scan       ScanResult
+	Scan       guard.ScanResult
 }
 
 type botView struct {
@@ -129,7 +130,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 		links, _ := a.store.ListLinks(ctx, b.ID)
 		for _, l := range links {
 			_, ph := l.Peer(b.ID)
-			note, scan := Scan(l.Note)
+			note, scan := guard.Scan(l.Note)
 			lv := linkView{Link: l, PeerHandle: ph, PeerDomain: a.bridge.domainOf(ctx, l.Requester), Note: note, Scan: scan}
 			switch {
 			case l.Status == StatusAccepted:

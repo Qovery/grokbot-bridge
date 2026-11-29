@@ -31,8 +31,8 @@ type AuthConfig struct {
 	// ClientSecret is set for a Regular Web Application (confidential
 	// client). PKCE is used either way.
 	ClientSecret string
-	BaseURL                    string
-	Secret                     []byte
+	BaseURL      string
+	Secret       []byte
 	// AllowedDomains restricts sign-in to these email domains; empty means any
 	// verified Qovery account.
 	AllowedDomains []string

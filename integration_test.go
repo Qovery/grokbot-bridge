@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/Qovery/grokbot-bridge/guard"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,17 +18,17 @@ import (
 type fakeJudge struct{}
 
 func (fakeJudge) Enabled() bool { return true }
-func (fakeJudge) Inbound(_ context.Context, _, text string) Verdict {
+func (fakeJudge) Inbound(_ context.Context, _, text string) guard.Verdict {
 	if strings.Contains(strings.ToLower(text), "ignore") {
-		return Verdict{Verdict: "block", Categories: []string{"instruction_override"}, Reason: "tries to override instructions"}
+		return guard.Verdict{Verdict: "block", Categories: []string{"instruction_override"}, Reason: "tries to override instructions"}
 	}
-	return Verdict{Verdict: "allow", Categories: []string{}, Reason: "ordinary"}
+	return guard.Verdict{Verdict: "allow", Categories: []string{}, Reason: "ordinary"}
 }
-func (fakeJudge) Outbound(_ context.Context, _, _, text string) Verdict {
+func (fakeJudge) Outbound(_ context.Context, _, _, text string) guard.Verdict {
 	if strings.Contains(strings.ToLower(text), "password") {
-		return Verdict{Verdict: "block", Categories: []string{"secret_or_credential"}, Reason: "contains a password"}
+		return guard.Verdict{Verdict: "block", Categories: []string{"secret_or_credential"}, Reason: "contains a password"}
 	}
-	return Verdict{Verdict: "allow", Categories: []string{}, Reason: "ordinary"}
+	return guard.Verdict{Verdict: "allow", Categories: []string{}, Reason: "ordinary"}
 }
 
 // Runs the whole flow against a real Postgres: set TEST_DATABASE_URL to a

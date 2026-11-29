@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"github.com/Qovery/grokbot-bridge/guard"
 	"regexp"
 	"strings"
 	"time"
@@ -127,7 +128,7 @@ func (s *Store) UpsertAccount(ctx context.Context, email, sub string) error {
 // Bots
 
 type Bot struct {
-	ID, Owner, Handle, DisplayName, Bio    string
+	ID, Owner, Handle, DisplayName, Bio   string
 	Discoverable, FindableByEmail, Paused bool
 	AcceptMode, JudgeMode, SharingRules   string
 	Invitations                           string // everyone | email | nobody
@@ -156,7 +157,9 @@ func (b *Bot) Domain() string {
 var handleRe = regexp.MustCompile(`^[a-z][a-z0-9_]{2,29}$`)
 
 // NormHandle lowercases a handle and strips a leading @.
-func NormHandle(h string) string { return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(h), "@")) }
+func NormHandle(h string) string {
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(h), "@"))
+}
 
 func ValidHandle(h string) error {
 	if !handleRe.MatchString(h) {
@@ -317,7 +320,7 @@ func (s *Store) UpdateBot(ctx context.Context, id string, u BotSettings) error {
 }
 
 func clip(s string, n int) string {
-	s, _ = Sanitize(s)
+	s, _ = guard.Sanitize(s)
 	if r := []rune(s); len(r) > n {
 		return string(r[:n])
 	}

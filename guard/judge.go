@@ -1,4 +1,4 @@
-package main
+package guard
 
 import (
 	"context"
@@ -141,7 +141,7 @@ func (j *claudeJudge) ask(ctx context.Context, system, payload string) Verdict {
 		if t, ok := block.AsAny().(anthropic.TextBlock); ok {
 			var v Verdict
 			if json.Unmarshal([]byte(t.Text), &v) == nil && (v.Verdict == "allow" || v.Verdict == "flag" || v.Verdict == "block") {
-				v.Reason = clip(v.Reason, 300)
+				v.Reason = Clip(v.Reason, 300)
 				return v
 			}
 		}

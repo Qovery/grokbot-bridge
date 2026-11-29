@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Qovery/grokbot-bridge/guard"
 	"io"
 	"net/http"
 	"strings"
@@ -116,7 +117,7 @@ type Bridge struct {
 	store          *Store
 	mail           *Mailbox
 	net            *Network
-	judge          Judge
+	judge          guard.Judge
 	ttl            time.Duration
 	allowedDomains []string
 }
@@ -277,7 +278,7 @@ func (b *Bridge) callBot(ctx context.Context, p *Principal, name string, raw jso
 			case l.Status == StatusPending && l.Recipient == me.ID:
 				inv := map[string]any{"invitation_id": l.ID, "from": "@" + ph, "from_owner_domain": b.domainOf(ctx, l.Requester), "via": l.Via, "at": l.CreatedAt}
 				if l.Note != "" {
-					note, scan := Scan(l.Note)
+					note, scan := guard.Scan(l.Note)
 					inv["note_untrusted"], inv["note_scan"] = note, scan
 				}
 				incoming = append(incoming, inv)
@@ -592,12 +593,12 @@ func (b *Bridge) deliver(ctx context.Context, from, to *Bot, msg *Message) (map[
 	if to.Paused {
 		return nil, fmt.Errorf("@%s has paused its inbox", to.Handle)
 	}
-	text, scan := Scan(msg.Text)
+	text, scan := guard.Scan(msg.Text)
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("empty message")
 	}
-	if len(text) > MaxMessageBytes {
-		return nil, fmt.Errorf("message too long (%d bytes, max %d)", len(text), MaxMessageBytes)
+	if len(text) > guard.MaxMessageBytes {
+		return nil, fmt.Errorf("message too long (%d bytes, max %d)", len(text), guard.MaxMessageBytes)
 	}
 	msg.Text, msg.Scan = text, scan
 	msg.FromDomain, msg.ToHandle = from.Domain(), to.Handle
@@ -624,8 +625,8 @@ func (b *Bridge) deliver(ctx context.Context, from, to *Bot, msg *Message) (map[
 				b.notify(to, fmt.Sprintf("A message from @%s was held by your judge (%s). Your human can release or drop it.", from.Handle, strings.Join(v.Categories, ", ")))
 				return map[string]any{"status": "queued"}, nil
 			}
-		} else if to.JudgeMode == "hold" && scan.Risk == RiskHigh {
-			v := Verdict{Verdict: "block", Categories: scan.Reasons, Reason: "high risk by pattern scan"}
+		} else if to.JudgeMode == "hold" && scan.Risk == guard.RiskHigh {
+			v := guard.Verdict{Verdict: "block", Categories: scan.Reasons, Reason: "high risk by pattern scan"}
 			b.net.Hold(&Held{Direction: "inbound", Owner: to.Owner, Msg: msg, ToHandle: to.Handle, Verdict: v})
 			b.notify(to, fmt.Sprintf("A message from @%s was held for your human (pattern scan: high risk).", from.Handle))
 			return map[string]any{"status": "queued"}, nil
@@ -772,7 +773,7 @@ func (b *Bridge) callAdmin(ctx context.Context, p *Principal, name string, raw j
 				if l.Status == StatusPending && l.Recipient == x.ID {
 					inv := map[string]any{"invitation_id": l.ID, "to_bot": "@" + x.Handle, "from": "@" + l.RequesterHandle, "from_owner_domain": b.domainOf(ctx, l.Requester), "via": l.Via, "at": l.CreatedAt}
 					if l.Note != "" {
-						note, scan := Scan(l.Note)
+						note, scan := guard.Scan(l.Note)
 						inv["note_untrusted"], inv["note_scan"] = note, scan
 					}
 					out = append(out, inv)
