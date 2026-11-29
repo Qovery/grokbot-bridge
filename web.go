@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -40,6 +41,13 @@ var assetVersion = func() string {
 }()
 
 var funcs = template.FuncMap{
+	// keyname never shows something that looks like a key as a key's name.
+	"keyname": func(n string) string {
+		if strings.HasPrefix(strings.TrimSpace(n), KeyPrefix) {
+			return "Unnamed key"
+		}
+		return n
+	},
 	"asset": func() string { return assetVersion },
 	"date": func(t any) string {
 		switch v := t.(type) {
@@ -178,6 +186,7 @@ func (a *App) routes() http.Handler {
 	})
 	mux.HandleFunc("GET /logout", a.auth.Logout)
 	mux.HandleFunc("GET /app", a.page)
+	mux.HandleFunc("GET /app/bots/{handle}", a.botPage)
 	mux.HandleFunc("POST /app/{action}", a.action)
 	return securityHeaders(mux)
 }
@@ -308,17 +317,45 @@ type nextStep struct {
 	Current                        int // 1 to 3, or 0 when everything is done
 }
 
-func (a *App) page(w http.ResponseWriter, r *http.Request) {
+// botPage is one Bot's own page: invitations, contacts, settings, apps.
+func (a *App) botPage(w http.ResponseWriter, r *http.Request) {
 	s := a.auth.Session(r)
 	if s == nil {
-		http.Redirect(w, r, "/login?next=/app", http.StatusFound)
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.Path), http.StatusFound)
 		return
 	}
 	ctx := r.Context()
-	bots, err := a.store.ListBots(ctx, s.Email)
+	views, keys, _, err := a.dashboard(ctx, s.Email)
 	if err != nil {
 		http.Error(w, "could not load your Bots", 500)
 		return
+	}
+	handle := NormHandle(r.PathValue("handle"))
+	for _, v := range views {
+		if v.Handle != handle {
+			continue
+		}
+		var mine []Key
+		for _, k := range keys {
+			if k.BotID != nil && *k.BotID == v.ID {
+				mine = append(mine, k)
+			}
+		}
+		a.render(w, "bot.html", map[string]any{
+			"Me": s.Email, "CSRF": s.CSRF, "B": v, "Keys": mine, "Base": a.base, "Return": "/app/bots/" + v.Handle,
+			"Flash": takeFlash(w, r, flashCookie), "NewKeyValue": takeFlash(w, r, keyFlashCookie), "JudgeOn": a.bridge.judge.Enabled(),
+		})
+		return
+	}
+	http.Redirect(w, r, "/app", http.StatusFound)
+}
+
+// dashboard loads a person's Bots with their links, connections and setup
+// state, and works out the next step of the checklist.
+func (a *App) dashboard(ctx context.Context, email string) ([]botView, []Key, nextStep, error) {
+	bots, err := a.store.ListBots(ctx, email)
+	if err != nil {
+		return nil, nil, nextStep{}, err
 	}
 	views := make([]botView, 0, len(bots))
 	for _, b := range bots {
@@ -340,7 +377,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 		}
 		views = append(views, v)
 	}
-	keys, _ := a.store.ListKeys(ctx, s.Email)
+	keys, _ := a.store.ListKeys(ctx, email)
 	now := time.Now()
 	var step nextStep
 	for i := range views {
@@ -352,6 +389,9 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(v.Connected) > 0 {
 			v.ConnectedTo = strings.TrimSuffix(v.Connected[0].Name, " (connected by sign-in)")
+			if strings.HasPrefix(v.ConnectedTo, KeyPrefix) {
+				v.ConnectedTo = "an app"
+			}
 		}
 		v.Temp = a.store.HandleTemp(ctx, v.ID)
 		v.SetupDone = a.store.SetupDone(ctx, v.ID)
@@ -369,6 +409,21 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 		step.Current = 2
 	case !step.Invited:
 		step.Current = 3
+	}
+	return views, keys, step, nil
+}
+
+func (a *App) page(w http.ResponseWriter, r *http.Request) {
+	s := a.auth.Session(r)
+	if s == nil {
+		http.Redirect(w, r, "/login?next=/app", http.StatusFound)
+		return
+	}
+	ctx := r.Context()
+	views, keys, step, err := a.dashboard(ctx, s.Email)
+	if err != nil {
+		http.Error(w, "could not load your Bots", 500)
+		return
 	}
 	activity, _ := a.store.ListActivity(ctx, s.Email, 60)
 	held := a.bridge.net.HeldFor(s.Email)
@@ -418,6 +473,10 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 	back := func(msg string) {
 		setFlash(w, flashCookie, msg)
 		to := "/app"
+		if ret := r.PostFormValue("return"); strings.HasPrefix(ret, "/app/bots/") && !strings.ContainsAny(ret, "?#\\") && !strings.Contains(ret, "//") {
+			http.Redirect(w, r, ret, http.StatusSeeOther)
+			return
+		}
 		switch r.PathValue("action") {
 		case "keys", "keys-revoke":
 			to = "/app?tab=keys"
@@ -447,6 +506,37 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		a.store.Log(ctx, me, bot.Handle, "", "bot_created", "website")
 		a.bridge.welcome(ctx, bot)
 		back("@" + bot.Handle + " is ready. Create a key for it below.")
+	case "settings":
+		bot := owned(r.PostFormValue("bot"))
+		if bot == nil {
+			return
+		}
+		pick := func(field string, allowed ...string) *string {
+			v := r.PostFormValue(field)
+			for _, a := range allowed {
+				if v == a {
+					return &v
+				}
+			}
+			return nil
+		}
+		name, bio, rules := clip(strings.TrimSpace(r.PostFormValue("display_name")), 60), clip(strings.TrimSpace(r.PostFormValue("bio")), 280), clip(strings.TrimSpace(r.PostFormValue("sharing_rules")), 1000)
+		listed := r.PostFormValue("discoverable") == "yes"
+		set := BotSettings{DisplayName: &name, Bio: &bio, SharingRules: &rules, Discoverable: &listed,
+			Invitations: pick("invitations", "everyone", "email", "nobody"), AcceptMode: pick("accept_mode", "human", "bot"), JudgeMode: pick("judge_mode", "hold", "flag", "off")}
+		if set.Invitations != nil {
+			findable := *set.Invitations != "nobody"
+			set.FindableByEmail = &findable
+		}
+		if name == "" {
+			set.DisplayName = nil
+		}
+		if err := a.store.UpdateBot(ctx, bot.ID, set); err != nil {
+			back("Could not save: " + err.Error())
+			return
+		}
+		a.store.Log(ctx, me, bot.Handle, "", "settings_changed", "website")
+		back("Saved.")
 	case "bot-delete":
 		bot := owned(r.PostFormValue("bot"))
 		if bot == nil {
@@ -474,6 +564,10 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		}
 		days, _ := strconv.Atoi(r.PostFormValue("days"))
 		name := strings.TrimSpace(r.PostFormValue("name"))
+		if strings.HasPrefix(strings.ToLower(name), KeyPrefix) {
+			back("That looks like a key, not a name. Name the key after the app it is for, for example Claude Desktop.")
+			return
+		}
 		if name == "" {
 			name = map[bool]string{true: "Admin", false: "Grok Bot"}[botID == ""]
 		}
@@ -484,7 +578,11 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		}
 		a.store.Log(ctx, me, "", "", "key_created", name+" (website)")
 		setFlash(w, keyFlashCookie, key)
-		http.Redirect(w, r, "/app#keys", http.StatusSeeOther)
+		to := "/app?tab=keys"
+		if ret := r.PostFormValue("return"); strings.HasPrefix(ret, "/app/bots/") && !strings.ContainsAny(ret, "?#\\") && !strings.Contains(ret, "//") {
+			to = ret
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 		return
 	case "keys-revoke":
 		if ok, _ := a.store.RevokeKey(ctx, me, r.PostFormValue("id")); ok {

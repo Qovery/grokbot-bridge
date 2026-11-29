@@ -471,7 +471,7 @@ func TestDeleteBotFromTheDashboard(t *testing.T) {
 	// A Bot from an unfinished sign-in, with an app connected, gets the one-click button.
 	temp, _ := st.CreateTempBot(ctx, me)
 	key, _ := st.CreateKey(ctx, me, temp.ID, "Grok", 30)
-	req := httptest.NewRequest("GET", "/app", nil)
+	req := httptest.NewRequest("GET", "/app/bots/"+temp.Handle, nil)
 	req.Header.Set("cookie", cookie)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -504,5 +504,78 @@ func TestDeleteBotFromTheDashboard(t *testing.T) {
 	post(url.Values{"bot": {"other_bot"}, "confirm": {"other_bot"}})
 	if b, _ := st.BotByID(ctx, other.ID); b == nil {
 		t.Fatal("deleted another account's Bot")
+	}
+}
+
+func TestBotPage(t *testing.T) {
+	auth := &AuthConfig{Domain: "auth.example", ClientID: "c", BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("f"), 32)}
+	app, st := testApp(t, auth, nil)
+	h := app.routes()
+	ctx := context.Background()
+	me := "romaric@qovery.example"
+	_ = st.UpsertAccount(ctx, me, "r")
+	bot, _ := st.CreateBot(ctx, me, "romaric_cos", "Romaric's chief of staff")
+	_, _ = st.CreateKey(ctx, me, bot.ID, "gbb_0700a2b5.notareal", 30)
+	cookie := sessionCookie + "=" + sign(auth.Secret, "session", session{Email: me, Exp: time.Now().Add(time.Hour).Unix(), CSRF: "csrf7"})
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("cookie", cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	post := func(path string, v url.Values) *httptest.ResponseRecorder {
+		v.Set("csrf", "csrf7")
+		req := httptest.NewRequest("POST", path, strings.NewReader(v.Encode()))
+		req.Header.Set("content-type", "application/x-www-form-urlencoded")
+		req.Header.Set("cookie", cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if body := get("/app").Body.String(); !strings.Contains(body, `href="/app/bots/romaric_cos"`) {
+		t.Fatal("the dashboard does not link to the Bot page")
+	}
+	page := get("/app/bots/romaric_cos").Body.String()
+	for _, want := range []string{"Configuration", "Contacts", "Connected apps", "Unnamed key", "Delete this Bot"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("Bot page misses %q", want)
+		}
+	}
+	if strings.Contains(page, "gbb_0700a2b5") {
+		t.Error("a key-looking name is shown on the page")
+	}
+
+	rec := post("/app/settings", url.Values{"bot": {"romaric_cos"}, "return": {"/app/bots/romaric_cos"}, "display_name": {"Chief of staff"},
+		"invitations": {"email"}, "accept_mode": {"human"}, "judge_mode": {"hold"}, "discoverable": {"yes"}, "sharing_rules": {"Do: share my calendar. Never: salaries."}})
+	if rec.Code != 303 || rec.Header().Get("location") != "/app/bots/romaric_cos" {
+		t.Fatalf("save: %d %s", rec.Code, rec.Header().Get("location"))
+	}
+	if b, _ := st.BotByID(ctx, bot.ID); b.DisplayName != "Chief of staff" || b.Invitations != "email" || b.JudgeMode != "hold" || !b.Discoverable || !b.FindableByEmail || !strings.Contains(b.SharingRules, "salaries") {
+		t.Fatalf("settings: %+v", b)
+	}
+	// Unknown values are ignored, and returns only go to Bot pages.
+	post("/app/settings", url.Values{"bot": {"romaric_cos"}, "judge_mode": {"whatever"}})
+	if b, _ := st.BotByID(ctx, bot.ID); b.JudgeMode != "hold" {
+		t.Fatal("an invalid judge mode was saved")
+	}
+	if loc := post("/app/settings", url.Values{"bot": {"romaric_cos"}, "return": {"//evil.example/x"}}).Header().Get("location"); strings.Contains(loc, "evil") {
+		t.Fatalf("open redirect: %s", loc)
+	}
+	if loc := post("/app/keys", url.Values{"bot": {"romaric_cos"}, "name": {"gbb_abc.def"}}).Header().Get("location"); loc == "" {
+		t.Fatal("no redirect after a refused key name")
+	}
+	keys, _ := st.ListKeys(ctx, me)
+	for _, k := range keys {
+		if k.Name == "gbb_abc.def" {
+			t.Fatal("a key was created with a key-looking name")
+		}
+	}
+	// Someone else's Bot page is not reachable.
+	_ = st.UpsertAccount(ctx, "other@example.org", "o")
+	_, _ = st.CreateBot(ctx, "other@example.org", "other_bot", "")
+	if rec := get("/app/bots/other_bot"); rec.Code != 302 || strings.Contains(rec.Body.String(), "other_bot") {
+		t.Fatal("another account's Bot page was shown")
 	}
 }

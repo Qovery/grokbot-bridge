@@ -770,3 +770,35 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
   .keys-table td:nth-child(3)::before { content: "Expires "; } .keys-table td:nth-child(4)::before { content: "Last used "; }
   .keys-table td:last-child { padding-top: 8px !important; }
 }
+
+/* Bot list on the dashboard, and the Bot page */
+.bot-list { display: grid; gap: 12px; margin-top: 20px; }
+.bot-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 16px 18px; border: 1px solid var(--w-border); border-radius: 12px; background: #fff; color: var(--w-ink); text-decoration: none; transition: border-color .12s, box-shadow .12s; }
+.bot-row:hover { border-color: var(--w-brand-300); box-shadow: 0 0 0 3px var(--w-tint); }
+.bot-row-main { display: grid; gap: 2px; min-width: 0; }
+.bot-row-main b { font: 500 17px var(--f-body); }
+.bot-row-main small { color: var(--w-tertiary); font-size: 14px; }
+.bot-row .bot-status { margin: 8px 0 0; }
+.bot-row-go { width: 9px; height: 14px; color: hsl(250 5% 53%); }
+.dash .bot-status .st.invite { background: var(--w-brand); color: #fff !important; }
+.back { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 16px; color: var(--w-tertiary); text-decoration: none; font-size: 14px; }
+.back svg { width: 8px; height: 13px; } .back:hover { color: var(--w-brand); }
+.bot-page-head { display: flex; align-items: center; gap: 14px; }
+.dash > .bot-status { margin: 14px 0 20px; }
+.dash section.card { margin-top: 20px; }
+.dash section.card > h2 { margin: 0 0 8px; font: 400 22px/28px var(--f-head); }
+.settings-form { display: grid; gap: 12px; margin-top: 12px; }
+.settings-grid { display: grid; gap: 12px; } @media (min-width: 720px) { .settings-grid { grid-template-columns: 1fr 1fr; } }
+.q-field--area { min-height: 0; }
+.q-field--area textarea { display: block; width: 100%; min-height: 110px; margin: 0; border: 0; outline: 0; resize: vertical; background: transparent; padding: 26px 12px 10px; font: 400 14px/20px var(--f-body); color: hsl(257 10% 14%); border-radius: 6px; }
+.settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.settings-actions .hint { margin: 0 !important; font-size: 13px; }
+.danger-card { border-color: var(--negative-6); }
+.invites { list-style: none; margin: 8px 0 0; padding: 0; }
+.invites li { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--w-border); }
+.invites li:first-child { border-top: 0; padding-top: 4px; }
+.invite-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.invite-who .muted { font-size: 14px; }
+.invite-note { margin: 0; color: var(--w-secondary); }
+.invite-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.invite-actions form { margin: 0; }

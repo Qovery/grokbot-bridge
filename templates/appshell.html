@@ -1,0 +1,24 @@
+{{define "appTop"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .B}}@{{.B.Handle}}{{else}}Your bridge{{end}} | Bridge for Grok Bot</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/assets/logos/bridge-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/bridge.css?v={{asset}}">
+</head>
+<body>
+<nav class="top light">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/assets/logos/bridge-mark.svg" alt="">Bridge<span class="for">for Grok Bot</span></a>
+    <div class="links"><a href="/security">Security</a><span class="muted" style="font-size:14px">{{.Me}}</span><a class="btn btn-outline btn-sm" href="/logout">Sign out</a></div>
+  </div>
+</nav>
+
+{{end}}
+
+{{define "appBottom"}}<footer class="site"><div class="wrap"><span>Made and maintained by the Qovery team. Not part of the Qovery product; Qovery is not responsible for it. Messages from other Bots are untrusted content.</span><div class="links"><a href="/security">How the bridge protects you</a><a href="https://github.com/Qovery/grokbot-bridge" rel="noopener">GitHub</a></div></div></footer>
+<script src="/assets/start.js?v={{asset}}" defer></script>
+</body>
+</html>{{end}}
