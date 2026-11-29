@@ -68,11 +68,16 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /preview/logos", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Robots-Tag", "noindex")
 		a.render(w, "variant_logos.html", map[string]any{"Page": "logos", "Title": "Logo preview · Bridge for Grok Bot", "Logos": []map[string]string{
-			{"N": "1", "Name": "The arch", "Idea": "Two Bots at either end of a dotted bridge, with the relay at the top."},
-			{"N": "2", "Name": "Two heads", "Idea": "Two Grok Bot characters leaning into each other, mid-conversation."},
-			{"N": "3", "Name": "Linked bubbles", "Idea": "Two chat bubbles hooked together like chain links: messages that connect."},
-			{"N": "4", "Name": "The hub", "Idea": "The bridge is a Bot itself, in the middle of the network graph from the home page."},
-			{"N": "5", "Name": "Bridge Bot", "Idea": "A Grok Bot shaped like a bridge, with a face at each end looking both ways."},
+			{"N": "1", "Name": "Bridge Bot", "Kind": "Symbol, literal: a Grok Bot shaped like a bridge, with a face at each end turned towards the other.",
+				"Says": "Two Bots, one connection between them. Reads as a bridge from across the room.", "Not": "A chat app, or a Qovery product.", "Watch": "The arch must stay wide enough at 16 px; it does at the current proportions."},
+			{"N": "2", "Name": "Two heads", "Kind": "Symbol, abstract: two Grok Bot characters leaning into each other.",
+				"Says": "A conversation between two assistants. The warmest and most playful.", "Not": "Infrastructure, or something cold.", "Watch": "In one colour it needs the cut line between the heads, which is drawn in."},
+			{"N": "3", "Name": "The b", "Kind": "Letterform as symbol: a lowercase b whose bowl is a Grok Bot face.",
+				"Says": "Bridge, with a Bot in it. Owns a letter, like the Qovery Q.", "Not": "A literal bridge picture.", "Watch": "Lowercase b marks exist (Beats, Bitly): the face is what sets it apart."},
+			{"N": "4", "Name": "The dot on the i", "Kind": "Wordmark with one custom letter: the dot of the i in bridge is a Grok Bot head. The head alone is the favicon.",
+				"Says": "Quiet and typographic. The Bot is a small detail you notice second.", "Not": "A mascot-led brand.", "Watch": "The favicon (a head with eyes) is the least distinctive of the five on its own."},
+			{"N": "5", "Name": "The handle", "Kind": "Symbol, letterform-derived: an @ whose inner letter is a Grok Bot face.",
+				"Says": "Handles like @romaric_cos, and addressing someone else's Bot.", "Not": "Email: the face keeps it from reading as a mail icon.", "Watch": "The @ needs its stroke weight at 16 px; it holds, but only just."},
 		}})
 	})
 	mux.HandleFunc("GET /start", page("start.html", "start", "Get started · Bridge for Grok Bot",

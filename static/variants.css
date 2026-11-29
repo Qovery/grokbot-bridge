@@ -261,3 +261,26 @@
 .lg-fav .s32 svg { width: 32px; height: 32px; } .lg-fav .s16 svg { width: 16px; height: 16px; } .lg-fav small { color: var(--w-tertiary); font: 12px var(--f-mono); }
 .lg-lock { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--w-border); color: var(--w-ink); --bg: #fff; font: 500 16px var(--f-body); }
 .lg-lock svg { width: 30px; height: 30px; } .lg-lock em { font-style: normal; color: var(--w-tertiary); }
+
+/* Logo round 2 */
+.lg2 { margin-top: 36px; padding: 24px; border: 1px solid var(--w-border); border-radius: 20px; }
+.lg2 h3 { margin: 0; font: 500 20px var(--f-body); } .lg2 header p { margin: 4px 0 0; color: var(--w-tertiary); }
+.lg2-tests { display: grid; gap: 12px; margin-top: 18px; grid-template-columns: repeat(2, 1fr); } @media (min-width: 1000px) { .lg2-tests { grid-template-columns: repeat(3, 1fr) 1.3fr 1.5fr; } }
+.lg2 .t { margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 170px; border-radius: 14px; padding: 16px; --bg: #fff; --k: #642dff; --a: #ffd84d; --e: #fff; --dk: #141414; color: var(--w-ink); }
+.lg2 .t figcaption { font-size: 12px; color: var(--w-tertiary); }
+.lg2 .t.big svg { width: 96px; height: 96px; }
+.lg2 .light { background: var(--w-tint); --bg: var(--w-tint); }
+.lg2 .dark { background: #0b0b0d; --bg: #0b0b0d; --k: #8f6bff; } .lg2 .dark figcaption { color: #8b8b94; }
+.lg2 .one { background: #fff; border: 1px solid var(--w-border); --k: #1c162f; --a: #1c162f; --e: #fff; --dk: #fff; }
+.lg2 .k { fill: var(--k); } .lg2 .a { fill: var(--a); } .lg2 .ks { stroke: var(--k); } .lg2 .e rect { fill: var(--e); } .lg2 .e.dk rect { fill: var(--dk); }
+.lg2 .gap { stroke: var(--bg); stroke-width: 3.5; paint-order: stroke; }
+.lg2 .fav { background: var(--w-muted); --bg: var(--w-muted); flex-direction: row; flex-wrap: wrap; gap: 14px; }
+.lg2 .tab { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px 8px 0 0; background: #fff; font-size: 12px; box-shadow: 0 1px 0 var(--w-border); }
+.lg2 .s16 svg { width: 16px; height: 16px; display: block; } .lg2 .s32 svg { width: 32px; height: 32px; display: block; }
+.lg2 .app { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 14px; background: var(--w-brand); --k: #fff; --a: #ffd84d; --e: #642dff; --dk: #642dff; --bg: var(--w-brand); } .lg2 .app svg { width: 38px; height: 38px; }
+.lg2 .fav figcaption { flex-basis: 100%; text-align: center; }
+.lg2 .head { background: #fff; border: 1px solid var(--w-border); flex-direction: row; flex-wrap: wrap; gap: 10px; }
+.lg2 .head > svg { width: 34px; height: 34px; } .lg2 .head figcaption { flex-basis: 100%; text-align: center; }
+.lg2 .wm { font: 400 28px var(--f-head); letter-spacing: -.01em; }
+.lg2 .wm4 { font: 400 34px var(--f-head); letter-spacing: -.01em; } .lg2 .tit { position: relative; display: inline-block; } .lg2 .tit .dot { position: absolute; left: 50%; top: -12px; transform: translateX(-50%); } .lg2 .tit .dot svg { width: 26px; height: 26px; display: block; }
+.lg2-notes { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 18px 0 0; font-size: 14.5px; } .lg2-notes dt { font-weight: 600; } .lg2-notes dd { margin: 0; color: var(--w-secondary); }
