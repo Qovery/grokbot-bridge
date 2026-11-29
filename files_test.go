@@ -186,3 +186,10 @@ func TestSendAFileBetweenBots(t *testing.T) {
 		t.Fatal("a blocked account got an upload link")
 	}
 }
+
+func TestStorageCheck(t *testing.T) {
+	b := newMemBlobs()
+	if err := NewFiles(b).Check(context.Background()); err != nil || b.Len() != 0 {
+		t.Fatalf("check: %v, %d left", err, b.Len())
+	}
+}

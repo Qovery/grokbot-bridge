@@ -113,6 +113,26 @@ func (f *Files) prune(ctx context.Context) {
 	}
 }
 
+// Check writes, reads and deletes a small object, to prove the store and
+// its key work. Run once at start-up.
+func (f *Files) Check(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	key := "check/" + newID("c")
+	probe := []byte("bridge storage check")
+	if err := f.blobs.Put(ctx, key, probe); err != nil {
+		return err
+	}
+	got, err := f.blobs.Get(ctx, key)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(got, probe) {
+		return errors.New("read back different bytes")
+	}
+	return f.blobs.Delete(ctx, key)
+}
+
 // Count is the number of files waiting, for the admin page.
 func (f *Files) Count() int {
 	f.mu.Lock()
