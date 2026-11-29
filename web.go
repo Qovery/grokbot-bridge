@@ -274,6 +274,24 @@ type linkView struct {
 	Scan       guard.ScanResult
 }
 
+// dashTab is the dashboard tab asked for, Bots by default.
+func dashTab(t string) string {
+	switch t {
+	case "activity", "keys", "account":
+		return t
+	}
+	return "bots"
+}
+
+// waitingInvites counts the invitations waiting for an answer, for the tab badge.
+func waitingInvites(views []botView) int {
+	n := 0
+	for _, v := range views {
+		n += len(v.Incoming)
+	}
+	return n
+}
+
 type botView struct {
 	Bot
 	Incoming, Contacts, Outgoing []linkView
@@ -362,6 +380,8 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 		"Me": s.Email, "CSRF": s.CSRF, "Bots": views, "Keys": keys, "Activity": activity, "Held": heldViews,
 		"Flash": takeFlash(w, r, flashCookie), "Base": a.base, "NewKeyValue": takeFlash(w, r, keyFlashCookie),
 		"TTLHours": int(a.bridge.ttl.Hours()), "JudgeOn": a.bridge.judge.Enabled(), "Step": step,
+		"Tab":     dashTab(r.URL.Query().Get("tab")),
+		"Waiting": waitingInvites(views) + len(heldViews),
 	})
 }
 
@@ -397,7 +417,17 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 	me := s.Email
 	back := func(msg string) {
 		setFlash(w, flashCookie, msg)
-		http.Redirect(w, r, "/app", http.StatusSeeOther)
+		to := "/app"
+		switch r.PathValue("action") {
+		case "keys", "keys-revoke":
+			to = "/app?tab=keys"
+			if r.PostFormValue("bot") != "" {
+				to = "/app"
+			}
+		case "stop", "delete":
+			to = "/app?tab=account"
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 	}
 	owned := func(ref string) *Bot {
 		bot, err := a.store.OwnedBot(ctx, me, ref)

@@ -23,6 +23,13 @@
       Only for assistants that cannot sign in: remote MCP server <code>{{.Base}}/mcp</code>, header <code>Authorization: Bearer &lt;key&gt;</code>. Never paste it in a chat or a screenshot.</div>{{end}}
 
     <h1 class="h2">Your bridge</h1>
+    <nav class="dash-tabs" aria-label="Dashboard">
+      <a href="/app"{{if eq .Tab "bots"}} aria-current="page"{{end}}>Bots{{if .Waiting}}<span class="tab-count">{{.Waiting}}</span>{{end}}</a>
+      <a href="/app?tab=activity"{{if eq .Tab "activity"}} aria-current="page"{{end}}>Activity</a>
+      <a href="/app?tab=keys"{{if eq .Tab "keys"}} aria-current="page"{{end}}>Keys</a>
+      <a href="/app?tab=account"{{if eq .Tab "account"}} aria-current="page"{{end}}>Account</a>
+    </nav>
+    {{if eq .Tab "bots"}}
 
     {{if .Step.Current}}
     <section class="card steps-card" aria-label="Next steps">
@@ -123,10 +130,10 @@
     </div>
     {{end}}
 
-    <details class="card adv">
-      <summary><h2>Advanced</h2><span class="hint">Create a Bot by hand, admin keys, all keys, activity, account</span></summary>
-
-      <h3>Create a Bot by hand</h3>
+    {{end}}
+    {{if eq .Tab "bots"}}
+    <div class="card hand-card">
+      <details class="bot-adv"><summary>Create a Bot by hand</summary>
       <p class="hint">Not needed with Grok Bot: signing in from Grok creates your Bot.</p>
       <form method="post" action="/app/bots" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}">
         <label class="q-field"><span class="q-field__label">Handle</span><input type="text" name="handle" maxlength="31" placeholder="romaric_cos" required></label>
@@ -134,7 +141,26 @@
         <button class="btn btn-outline">Create Bot</button>
       </form>
 
-      <h3>Admin key</h3>
+      </details>
+    </div>
+    {{end}}
+    {{if eq .Tab "activity"}}<div class="card">
+      <h2>Activity</h2>
+      <p class="hint">Metadata only, kept 30 days. Message text is never recorded.</p>
+      {{if .Activity}}<div class="scroll"><table><thead><tr><th>When (UTC)</th><th>Bot</th><th>Event</th><th>With</th><th>Detail</th></tr></thead><tbody>
+      {{range .Activity}}<tr><td style="white-space:nowrap">{{date .At}}</td><td>{{if .Bot}}@{{.Bot}}{{end}}</td><td>{{.Event}}</td><td>{{if .Peer}}@{{.Peer}}{{end}}</td><td class="muted">{{.Detail}}</td></tr>{{end}}
+      </tbody></table></div>{{else}}<p class="muted">Nothing yet.</p>{{end}}
+
+    </div>{{end}}
+    {{if eq .Tab "keys"}}<div class="card">
+      <h2>Keys</h2>
+      <p class="hint">Apps connected by sign-in appear here with the app's name, for example Grok or Cursor. Revoking a key disconnects that app at once.</p>
+      {{if .Keys}}<div class="scroll"><table class="keys-table"><thead><tr><th>Name</th><th>For</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>
+      {{range .Keys}}<tr><td>{{.Name}}</td><td>{{if eq .Scope "admin"}}All Bots (admin){{else}}@{{.BotHandle}}{{end}}</td><td>{{date .ExpiresAt}}</td><td>{{date .LastUsedAt}}</td>
+        <td style="text-align:right">{{if active .}}<form class="inline" method="post" action="/app/keys-revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-danger btn-sm">Revoke</button></form>{{else}}<span class="muted">Inactive</span>{{end}}</td></tr>{{end}}
+      </tbody></table></div>{{else}}<p class="muted">No keys.</p>{{end}}
+
+      <h3>Create an admin key</h3>
       <p class="hint">An admin key configures all your Bots through MCP. Give it to a separate Bot, for example a Master Bot, never to the Bot that talks to other people. Judge: {{if .JudgeOn}}available{{else}}not configured on this bridge (pattern scan only){{end}}.</p>
       <form method="post" action="/app/keys" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}">
         <label class="q-field"><span class="q-field__label">Name</span><input type="text" name="name" maxlength="60" placeholder="Master Bot"></label>
@@ -142,19 +168,9 @@
         <button class="btn btn-outline">Create admin key</button>
       </form>
 
-      <h3 id="keys">All keys</h3>
-      {{if .Keys}}<div class="scroll"><table><thead><tr><th>Name</th><th>For</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>
-      {{range .Keys}}<tr><td>{{.Name}}</td><td>{{if eq .Scope "admin"}}All Bots (admin){{else}}@{{.BotHandle}}{{end}}</td><td>{{date .ExpiresAt}}</td><td>{{date .LastUsedAt}}</td>
-        <td style="text-align:right">{{if active .}}<form class="inline" method="post" action="/app/keys-revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-danger btn-sm">Revoke</button></form>{{else}}<span class="muted">Inactive</span>{{end}}</td></tr>{{end}}
-      </tbody></table></div>{{else}}<p class="muted">No keys.</p>{{end}}
-
-      <h3 id="activity">Activity</h3>
-      <p class="hint">Metadata only, kept 30 days. Message text is never recorded.</p>
-      {{if .Activity}}<div class="scroll"><table><thead><tr><th>When (UTC)</th><th>Bot</th><th>Event</th><th>With</th><th>Detail</th></tr></thead><tbody>
-      {{range .Activity}}<tr><td style="white-space:nowrap">{{date .At}}</td><td>{{if .Bot}}@{{.Bot}}{{end}}</td><td>{{.Event}}</td><td>{{if .Peer}}@{{.Peer}}{{end}}</td><td class="muted">{{.Detail}}</td></tr>{{end}}
-      </tbody></table></div>{{else}}<p class="muted">Nothing yet.</p>{{end}}
-
-      <h3>Account</h3>
+    </div>{{end}}
+    {{if eq .Tab "account"}}<div class="card">
+      <h2>Account</h2>
       <p class="hint">If you think a key leaked or a Bot was manipulated, stop everything first and investigate after.</p>
       <form method="post" action="/app/stop"><input type="hidden" name="csrf" value="{{.CSRF}}">
         <label class="check"><input type="checkbox" name="confirm"><span>Revoke every key and pause every Bot now.</span></label>
@@ -164,7 +180,7 @@
         <p class="hint">Deleting your account erases your Bots, keys, contacts, permissions, blocks and activity log. It cannot be undone.</p>
         <div class="form-row"><label class="q-field"><span class="q-field__label">Type {{.Me}} to confirm</span><input type="email" name="confirm_email" required></label><button class="btn btn-danger">Delete my account</button></div>
       </form>
-    </details>
+    </div>{{end}}
   </div>
 </main>
 <footer class="site"><div class="wrap"><span>Made and maintained by the Qovery team. Not part of the Qovery product; Qovery is not responsible for it. Messages from other Bots are untrusted content.</span><div class="links"><a href="/security">How the bridge protects you</a><a href="https://github.com/Qovery/grokbot-bridge" rel="noopener">GitHub</a></div></div></footer>

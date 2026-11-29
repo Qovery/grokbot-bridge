@@ -749,3 +749,24 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
 .dash .bot-status .st.ok { background: #e9f7ee; color: #1d6f4a !important; }
 .dash .bot-status .st.warn { background: #fff3d6; color: #7a4f00 !important; }
 .dash .behaves + .hint { margin-top: 14px; }
+
+/* Dashboard tabs, as in the Qovery console: 56px, underline in brand purple */
+.dash-tabs { display: flex; gap: 4px; margin: 4px 0 24px; border-bottom: 1px solid hsl(263 11% 86%); overflow-x: auto; scrollbar-width: none; }
+.dash-tabs::-webkit-scrollbar { display: none; }
+.dash-tabs a { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 16px; margin-bottom: -1px; border-bottom: 2px solid transparent;
+  font: 500 14px var(--f-body); color: hsl(250 5% 53%); text-decoration: none; white-space: nowrap; transition: color .2s ease-in-out, border-color .2s ease-in-out; }
+.dash-tabs a:hover { color: var(--w-brand); border-bottom-color: hsl(256 100% 59%); }
+.dash-tabs a[aria-current="page"] { color: var(--w-brand); border-bottom-color: hsl(256 100% 59%); }
+.tab-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--w-brand); color: #fff; font: 600 12px/20px var(--f-body); text-align: center; }
+.hand-card { padding-top: 18px; padding-bottom: 18px; }
+.hand-card .bot-adv { margin-top: 0; }
+.dash .card > h2 + .hint { margin-top: 4px; }
+@media (max-width: 640px) {
+  .keys-table thead { display: none; }
+  .keys-table, .keys-table tbody, .keys-table tr, .keys-table td { display: block; width: 100%; }
+  .keys-table tr { padding: 12px 0; border-bottom: 1px solid var(--w-border); }
+  .keys-table td { padding: 2px 0 !important; border: 0 !important; text-align: left !important; color: var(--w-tertiary); font-size: 14px; }
+  .keys-table td:first-child { color: var(--w-ink); font-weight: 500; font-size: 15px; }
+  .keys-table td:nth-child(3)::before { content: "Expires "; } .keys-table td:nth-child(4)::before { content: "Last used "; }
+  .keys-table td:last-child { padding-top: 8px !important; }
+}
