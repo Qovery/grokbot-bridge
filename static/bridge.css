@@ -809,3 +809,7 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
 .join-card { border-color: var(--w-brand-300); background: linear-gradient(#fff, var(--w-tint)); margin-bottom: 20px; }
 .join-card h2 { margin: 0 0 6px; font: 400 22px/28px var(--f-head); }
 .links-list { margin-top: 12px; }
+/* Badges may wrap on phones: let the pill grow with its text */
+.badge { height: auto; min-height: 28px; padding: 4px 12px; line-height: 1.4; }
+.badge i { flex: none; }
+.join-offer b { font-weight: 600; color: var(--w-ink); }
