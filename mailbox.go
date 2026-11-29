@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/Qovery/grokbot-bridge/guard"
@@ -44,7 +44,7 @@ type Message struct {
 	// ciphertext the bridge relays without being able to read it.
 	E2E      bool
 	Envelope json.RawMessage
-	Judge      *guard.Verdict
+	Judge    *guard.Verdict
 }
 
 var (
