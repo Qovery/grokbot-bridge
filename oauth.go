@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -88,13 +89,44 @@ func cors(w http.ResponseWriter) {
 	w.Header().Set("access-control-allow-methods", "GET, POST, OPTIONS")
 }
 
+// validRedirect accepts https, http on loopback, and the private URI schemes
+// desktop apps register for themselves (RFC 8252), such as cursor://.
 func validRedirect(u string) bool {
 	p, err := url.Parse(u)
-	if err != nil || p.Fragment != "" || p.Host == "" {
+	if err != nil || p.Fragment != "" {
 		return false
 	}
-	host := p.Hostname()
-	return p.Scheme == "https" || (p.Scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "::1"))
+	switch p.Scheme {
+	case "https":
+		return p.Host != ""
+	case "http":
+		host := p.Hostname()
+		return host == "localhost" || host == "127.0.0.1" || host == "::1"
+	case "", "javascript", "data", "file", "vbscript", "about", "blob", "ftp", "ws", "wss", "mailto", "tel":
+		return false
+	}
+	return regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`).MatchString(p.Scheme) && (p.Host != "" || p.Opaque != "" || p.Path != "")
+}
+
+// formAction is the CSP source that lets the consent form's redirect reach
+// the app: its origin for web redirects, its scheme for desktop apps.
+func formAction(redirect string) string {
+	u, err := url.Parse(redirect)
+	if err != nil {
+		return ""
+	}
+	if u.Scheme == "http" || u.Scheme == "https" {
+		return u.Scheme + "://" + u.Host
+	}
+	return u.Scheme + ":"
+}
+
+// consentCSP is the site's policy, with the app's redirect target added to
+// form-action. Browsers apply the submitting page's form-action to the
+// redirect that follows the form, so it must be set on the consent page.
+func consentCSP(redirect string) string {
+	return "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; form-action 'self' " +
+		formAction(redirect) + "; frame-ancestors 'none'; base-uri 'none'"
 }
 
 // client resolves a client_id: one this bridge signed at registration, or an
@@ -250,6 +282,7 @@ func (a *App) authorize(w http.ResponseWriter, r *http.Request) {
 	d["Req"] = sign(a.auth.Secret, "oauth-req", oauthRequest{Client: q.Get("client_id"), Redirect: redirect, Challenge: q.Get("code_challenge"),
 		State: q.Get("state"), Email: s.Email, Exp: time.Now().Add(15 * time.Minute).Unix()})
 	d["CSRF"] = s.CSRF
+	w.Header().Set("content-security-policy", consentCSP(redirect))
 	a.render(w, "oauth.html", d)
 }
 
@@ -269,9 +302,6 @@ func (a *App) approve(w http.ResponseWriter, r *http.Request) {
 	v.Set("iss", a.base)
 	finish := func() {
 		u.RawQuery = v.Encode()
-		// The form posts here, then the browser goes back to the app: allow
-		// that one origin for the redirect that follows the form.
-		w.Header().Set("content-security-policy", "default-src 'none'; form-action 'self' "+u.Scheme+"://"+u.Host+"; frame-ancestors 'none'; base-uri 'none'")
 		http.Redirect(w, r, u.String(), http.StatusFound)
 	}
 	if r.PostFormValue("decision") != "allow" {
@@ -293,6 +323,7 @@ func (a *App) approve(w http.ResponseWriter, r *http.Request) {
 			}
 			d["Email"], d["Req"], d["CSRF"], d["Problem"] = s.Email, r.PostFormValue("req"), s.CSRF, err.Error()
 			d["Bots"], _ = a.store.ListBots(ctx, s.Email)
+			w.Header().Set("content-security-policy", consentCSP(req.Redirect))
 			a.render(w, "oauth.html", d)
 			return
 		}

@@ -216,6 +216,10 @@ func TestConnectWithSignIn(t *testing.T) {
 	if rec := do(httptest.NewRequest("POST", "/oauth/register", strings.NewReader(`{"redirect_uris":["http://evil.example/cb"]}`))); rec.Code != 400 {
 		t.Fatal("a plain http redirect was registered")
 	}
+	// Desktop apps such as Cursor use their own scheme for the redirect.
+	if rec := do(httptest.NewRequest("POST", "/oauth/register", strings.NewReader(`{"client_name":"Cursor","redirect_uris":["cursor://anysphere.cursor-mcp/oauth/callback"]}`))); rec.Code != 201 {
+		t.Fatalf("a desktop app scheme was refused: %s", rec.Body.String())
+	}
 
 	verifier := "a-long-random-verifier-string-for-the-test-0123456789"
 	sum := sha256.Sum256([]byte(verifier))
@@ -241,6 +245,11 @@ func TestConnectWithSignIn(t *testing.T) {
 		t.Fatalf("consent page: %d %s", rec.Code, rec.Body.String())
 	}
 	reqTok := strings.ReplaceAll(m[1], "&#43;", "+")
+	// Browsers apply the consent page's form-action to the redirect that
+	// follows the form, so the app's origin must be allowed on that page.
+	if csp := rec.Header().Get("content-security-policy"); !strings.Contains(csp, "form-action 'self' https://grok.example;") {
+		t.Fatalf("the consent page would block the redirect back to the app: %q", csp)
+	}
 
 	// A request without the session's CSRF token is refused.
 	if rec := form("/oauth/authorize", url.Values{"req": {reqTok}, "csrf": {"nope"}, "bot": {"new"}, "handle": {"romaric_cos"}, "decision": {"allow"}}, cookie); rec.Code != 400 {
@@ -251,9 +260,7 @@ func TestConnectWithSignIn(t *testing.T) {
 	if rec.Code != 302 || loc == nil || loc.Host != "grok.example" || loc.Query().Get("state") != "xyz" || loc.Query().Get("code") == "" {
 		t.Fatalf("approve: %d %s", rec.Code, rec.Header().Get("location"))
 	}
-	if !strings.Contains(rec.Header().Get("content-security-policy"), "https://grok.example") {
-		t.Fatal("the redirect after the form would be blocked by the page's CSP")
-	}
+
 	code := loc.Query().Get("code")
 
 	tok := func(v url.Values) map[string]any {
