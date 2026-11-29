@@ -60,6 +60,12 @@ func (a *App) routes() http.Handler {
 		files.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	if a.store != nil {
+		// Bots and gateways authenticate with their own keys: these work
+		// even before web sign-in is configured.
+		mux.HandleFunc("/mcp", a.bridge.ServeMCP)
+		mux.HandleFunc("/e2e/v1/", a.bridge.ServeRelay)
+	}
 	if a.store == nil || a.auth.Domain == "" || a.auth.ClientID == "" {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Sign-in is not configured on this deployment yet.", http.StatusServiceUnavailable)
@@ -84,7 +90,6 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /logout", a.auth.Logout)
 	mux.HandleFunc("GET /app", a.page)
 	mux.HandleFunc("POST /app/{action}", a.action)
-	mux.HandleFunc("/mcp", a.bridge.ServeMCP)
 	return securityHeaders(mux)
 }
 

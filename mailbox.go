@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/Qovery/grokbot-bridge/guard"
@@ -39,7 +40,11 @@ type Message struct {
 	SentAt     time.Time
 	ExpiresAt  time.Time
 	Scan       guard.ScanResult
-	Judge      *guard.Verdict
+	// E2E is set for messages between two Private Bots. Envelope is the
+	// ciphertext the bridge relays without being able to read it.
+	E2E      bool
+	Envelope json.RawMessage
+	Judge    *guard.Verdict
 }
 
 var (

@@ -452,7 +452,7 @@ func (b *Bridge) callBot(ctx context.Context, p *Principal, name string, raw jso
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		ask, closes, why := b.net.Answer(a.AskID, me.ID, a.CanHelp)
+		ask, why := b.net.PeekAnswer(a.AskID, me.ID)
 		if why != "" {
 			return nil, errors.New(why)
 		}
@@ -465,7 +465,7 @@ func (b *Bridge) callBot(ctx context.Context, p *Principal, name string, raw jso
 		if err != nil {
 			return nil, err
 		}
-		if closes {
+		if closes := b.net.CommitAnswer(ask.ID, me.ID, a.CanHelp); closes {
 			b.mail.DropAsk(ask.ID)
 			res["closed_ask"] = true
 		}
