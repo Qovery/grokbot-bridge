@@ -82,6 +82,12 @@ func main() {
 			mailer: NewMailer(env("BREVO_API_KEY", ""), env("MAIL_FROM", ""), env("MAIL_FROM_NAME", "Bridge for Grok Bot"))},
 	}
 	go app.bridge.RecordReceipts()
+	if bucket := env("FILES_BUCKET", ""); bucket != "" && store != nil {
+		app.bridge.files = NewFiles(&S3{Bucket: bucket, Region: env("FILES_REGION", "us-east-1"), Endpoint: env("FILES_ENDPOINT", ""),
+			KeyID: env("FILES_ACCESS_KEY_ID", ""), Secret: env("FILES_SECRET_ACCESS_KEY", "")})
+		go app.bridge.files.Run(ctx)
+		log.Printf("files: on, bucket %s", bucket)
+	}
 
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 60 * time.Second}
 	go func() {

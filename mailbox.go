@@ -45,6 +45,9 @@ type Message struct {
 	E2E      bool
 	Envelope json.RawMessage
 	Judge    *guard.Verdict
+	// File is set when the message carries a file. Only its description
+	// and link are here; the bytes are encrypted in the file store.
+	File *FileRef
 }
 
 var (

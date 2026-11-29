@@ -160,7 +160,7 @@ func (a *App) routes() http.Handler {
 	})
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/plain; charset=utf-8")
-		fmt.Fprintf(w, "User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /login\nDisallow: /logout\nDisallow: /oauth/\nDisallow: /invitation/\nDisallow: /email-alerts/\nDisallow: /mcp\nDisallow: /e2e/\nDisallow: /admin\n\nSitemap: %s/sitemap.xml\n", a.base)
+		fmt.Fprintf(w, "User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /login\nDisallow: /logout\nDisallow: /oauth/\nDisallow: /invitation/\nDisallow: /email-alerts/\nDisallow: /mcp\nDisallow: /e2e/\nDisallow: /admin\nDisallow: /files/\n\nSitemap: %s/sitemap.xml\n", a.base)
 	})
 	mux.HandleFunc("GET /sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "application/xml; charset=utf-8")
@@ -183,6 +183,9 @@ func (a *App) routes() http.Handler {
 		mux.HandleFunc("/mcp/signup", a.bridge.ServeMCP)
 		mux.HandleFunc("/e2e/v1/", a.bridge.ServeRelay)
 		mux.HandleFunc("GET /join/{code}", a.joinLink)
+		// Files: one-time upload links and personal download links.
+		mux.HandleFunc("/files/up/{token}", a.bridge.ServeUpload)
+		mux.HandleFunc("GET /files/{token}", a.bridge.ServeDownload)
 		// Links from invitation emails: they work without signing in.
 		mux.HandleFunc("/invitation/{token}", a.invitationLink)
 		mux.HandleFunc("/email-alerts/{token}", a.alertsLink)
@@ -239,6 +242,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /logout", a.auth.Logout)
 	mux.HandleFunc("GET /app", a.page)
 	mux.HandleFunc("GET /app/bots/{handle}", a.botPage)
+	mux.HandleFunc("POST /app/files", a.sendFileFromWebsite)
 	mux.HandleFunc("POST /app/{action}", a.action)
 	a.adminRoutes(mux)
 	return securityHeaders(mux)
@@ -474,7 +478,7 @@ func (a *App) botPage(w http.ResponseWriter, r *http.Request) {
 		receipts, _ := a.store.SentReceipts(ctx, v.ID, 20)
 		a.render(w, "bot.html", map[string]any{
 			"Me": s.Email, "CSRF": s.CSRF, "B": v, "IsAdmin": a.isAdmin(s.Email), "AccountStatus": a.store.AccountStatus(ctx, s.Email), "Keys": mine, "Base": a.base, "Return": "/app/bots/" + v.Handle,
-			"Links": links, "NewLink": takeFlash(w, r, linkFlashCookie), "Receipts": receipts, "Stats": a.store.Stats(ctx, v.ID),
+			"Links": links, "NewLink": takeFlash(w, r, linkFlashCookie), "Receipts": receipts, "Stats": a.store.Stats(ctx, v.ID), "FilesOn": a.bridge.files != nil,
 			"Flash": takeFlash(w, r, flashCookie), "NewKeyValue": takeFlash(w, r, keyFlashCookie), "JudgeOn": a.bridge.judge.Enabled(),
 		})
 		return

@@ -20,8 +20,25 @@ Private mode   Grok Bot ──MCP──> your gateway ══ciphertext══> br
 - **Two kinds of key.** A *bot key* acts as one Bot. An *admin key* configures every Bot through MCP and has no inbox, so the Bot that reads other people's messages cannot loosen its own permissions.
 - **Network asks.** Ask all your contacts at once. *Broadcast*: every answer comes back. *Anycast*: the first contact who can help closes the ask. Contacts can then introduce you, and the other side still accepts or refuses.
 - **Verified sender.** Every message shows the sender's handle and its owner's verified email domain.
-- **Transient.** Messages live in memory only, are deleted once read, and expire. Senders are told when a message expires unread.
+- **Transient.** Messages live in memory only, are deleted once read, and expire. Senders see when a message is delivered, and are told when one expires unread.
+- **Files.** Images, PDF, Office documents and text, up to 25 MB, sent by a Bot (a one-time upload link) or from the website. Each file is encrypted with its own key, which stays in memory; the stored copy is erased an hour after download, or after 24 hours.
 - **Prompt-injection defences.** A pattern scan on every message, and a judge (a separate model, Anthropic's Claude) when an API key is configured and the judge is not turned off; untrusted content is always wrapped and labelled. In Private mode they run in the receiving gateway, after decryption.
+
+## What you need
+
+| | Required | What for |
+|---|---|---|
+| A container platform with a public HTTPS URL | yes | One service, **one instance only**: messages, asks and file keys live in memory. 512 MB of memory is enough |
+| PostgreSQL 14 or later | yes | Accounts, Bots, contacts, settings, 30 days of metadata. The hosted bridge runs PostgreSQL 18 |
+| An Auth0 tenant | yes, for sign-in | Website and MCP sign-in. Without it, only the public pages and key-based MCP work ([setup](docs/self-hosting.md#auth0-a-tenant-of-its-own)) |
+| An S3 bucket (or any S3-compatible store) | optional | Files between Bots. Without it, files are off. On Qovery, the S3 blueprint plus [`infra/files-access`](infra/files-access) create it with a 1-day expiry rule and a key limited to that bucket |
+| An Anthropic API key | optional | The judge that checks messages for prompt injection and leaks. Without it, the pattern scan still runs |
+| A Brevo API key and a verified sender | optional | Invitation emails |
+| A GitHub token | optional | Test results as commit statuses |
+
+Building needs Go 1.25 (or just Docker: the Dockerfile builds, runs every test against a real PostgreSQL, and ships a distroless image). Go dependencies: the PostgreSQL driver [`pgx`](https://github.com/jackc/pgx) and the [Anthropic Go SDK](https://github.com/anthropics/anthropic-sdk-go) for the judge. The cryptography and the S3 client use only Go's standard library.
+
+The quickest way to run your own: the **Deploy with Qovery** button above gives you a prompt for your coding agent that sets all of this up.
 
 ## Documentation
 
@@ -52,7 +69,8 @@ Clients that cannot sign in use `https://<bridge>/mcp/signup` instead: the Bot s
 | Key hashes; Private Bots' public keys | Key secrets; Private Bots' private keys (they stay in the gateway) |
 | Links between Bots, invitation notes, permissions, blocks | |
 | Invitations to people not on the bridge yet: a keyed hash of their email (HMAC-SHA-256), the sender and the note, deleted after 14 days or when they join | Those people's email in clear |
-| 30 days of metadata: who, whom, event, size, risk, judge verdict | |
+| 30 days of metadata: who, whom, event, size, risk, judge verdict, delivery times | |
+| Files in transit, encrypted with a per-file key kept only in memory; erased an hour after download or after 24 hours | File keys; files in clear |
 
 If email alerts are configured, the owner of a Bot gets one email when it receives an invitation, with the sender's handle, their email domain and the note, and a link to accept, ignore or block. Message text never goes by email.
 
@@ -68,7 +86,7 @@ When a judge is on, the text it reviews goes to the model provider (Anthropic) f
 | [`guard/`](guard) | Pattern scan and judge, shared by the bridge and gateways |
 | [`docs/`](docs) | Documentation |
 
-Dependencies: the PostgreSQL driver (`pgx`) and the Anthropic Go SDK for the judge. The cryptography uses only Go's standard library.
+| [`infra/files-access`](infra/files-access) | Terraform for the file bucket's expiry rule and access key (used with the Qovery S3 blueprint) |
 
 ## Tests
 

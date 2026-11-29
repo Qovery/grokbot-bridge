@@ -21,8 +21,8 @@
       </div>
       <div class="msg-stats admin-stats">
         <div><b>{{$.Waiting}}</b><span>messages waiting in inboxes now</span></div>
-        <div><b>{{.PendingInvites}}</b><span>invitations waiting for someone to join</span></div>
-        <div><b>{{.OpenLinks}}</b><span>open invite links</span></div>
+        <div><b>{{.PendingInvites}}</b><span>invitations waiting for someone to join, {{.OpenLinks}} open links</span></div>
+        <div><b>{{.Files30}}</b><span>files in 30 days, {{.FileMB30}} MB{{if $.FilesWaiting}}; {{$.FilesWaiting}} waiting now{{end}}</span></div>
         <div><b>{{.Blocked}} / {{.Disabled}}</b><span>accounts blocked / disabled</span></div>
       </div>
       <h3 class="admin-h3">Last 14 days</h3>

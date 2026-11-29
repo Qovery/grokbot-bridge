@@ -85,7 +85,7 @@ func (a *App) adminHome(w http.ResponseWriter, r *http.Request) {
 	a.render(w, "admin.html", map[string]any{
 		"Me": s.Email, "CSRF": s.CSRF, "IsAdmin": true, "Title": "Admin", "Flash": takeFlash(w, r, flashCookie),
 		"O": ov, "Users": users, "Q": q.Get("q"), "Status": status, "Sort": sort, "Actions": actions,
-		"Waiting": a.bridge.mail.PendingAll(), "Admins": len(a.admins),
+		"Waiting": a.bridge.mail.PendingAll(), "Admins": len(a.admins), "FilesWaiting": a.filesWaiting(),
 	})
 }
 
@@ -204,6 +204,13 @@ func (a *App) adminAction(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func (a *App) filesWaiting() int {
+	if a.bridge.files == nil {
+		return 0
+	}
+	return a.bridge.files.Count()
 }
 
 func plural[T int | int64](n T) string {

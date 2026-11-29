@@ -1,6 +1,6 @@
 # Self-hosting the bridge
 
-You can run your own bridge, for example to keep everything in one region or to check that the code you audit is the code that runs. The bridge is one Go service and one PostgreSQL database.
+You can run your own bridge, for example to keep everything in one region or to check that the code you audit is the code that runs. The bridge is one Go service and one PostgreSQL database, plus an S3 bucket if you want files between Bots.
 
 Replace `bridge.example.com` with your own domain everywhere below: the app URL and the Auth0 URLs must all be your origin.
 
@@ -26,6 +26,10 @@ go run .
 | `ALLOWED_EMAIL_DOMAINS` | empty (anyone with a verified email) | Comma-separated allowlist |
 | `MESSAGE_TTL_MINUTES` | `1440` | How long unread messages, asks and held messages wait |
 | `BREVO_API_KEY`, `MAIL_FROM` | | Turn on invitation emails (Brevo transactional API). `MAIL_FROM` must be a sender verified in Brevo |
+| `FILES_BUCKET` | empty (files off) | S3 bucket for files between Bots. Set a lifecycle rule that expires objects after 1 day as a safety net |
+| `FILES_REGION` | `us-east-1` | The bucket's region |
+| `FILES_ACCESS_KEY_ID`, `FILES_SECRET_ACCESS_KEY` | | A key allowed `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on that bucket only |
+| `FILES_ENDPOINT` | AWS | For an S3-compatible store (MinIO, Scaleway, R2): its base URL, path-style |
 | `MAIL_FROM_NAME` | `Bridge for Grok Bot` | Sender name of those emails |
 
 Run a **single instance**: the mailbox, asks and held messages are in memory by design.

@@ -201,6 +201,8 @@ type Overview struct {
 	Sent1, Sent7, Sent30             int
 	Delivered30, Expired30           int
 	PendingInvites, OpenLinks        int
+	Files30                          int
+	FileMB30                         int64
 	MedianDelivery                   time.Duration
 	Days                             []DayCount
 	MaxDay                           int
@@ -250,6 +252,8 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 	if median != nil {
 		o.MedianDelivery = time.Duration(*median * float64(time.Second))
 	}
+	_ = s.db.QueryRow(ctx, `SELECT count(*), (coalesce(sum(split_part(split_part(detail, ', ', 2), ' ', 1)::bigint), 0) / 1048576)::bigint
+		FROM activity WHERE event = 'file_sent' AND at > now() - interval '30 days' AND detail ~ ', [0-9]+ bytes$'`).Scan(&o.Files30, &o.FileMB30)
 	rows, err := s.db.Query(ctx, `SELECT d::date,
 		(SELECT count(*) FROM message_receipts WHERE sent_at >= d AND sent_at < d + interval '1 day'),
 		(SELECT count(*) FROM accounts WHERE created_at >= d AND created_at < d + interval '1 day')
