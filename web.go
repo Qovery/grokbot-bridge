@@ -423,7 +423,7 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if NormHandle(r.PostFormValue("confirm")) != bot.Handle {
-			back("Type the Bot's handle to delete it.")
+			back("Nothing was deleted. To delete @" + bot.Handle + ", type " + bot.Handle + " in the field next to the Delete button.")
 			return
 		}
 		if ok, err := a.store.DeleteBot(ctx, me, bot.ID); err != nil || !ok {

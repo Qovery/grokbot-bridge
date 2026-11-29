@@ -449,3 +449,60 @@ func TestDashboardChecklistHelpers(t *testing.T) {
 		t.Fatal("the Bot is still there")
 	}
 }
+
+func TestDeleteBotFromTheDashboard(t *testing.T) {
+	auth := &AuthConfig{Domain: "auth.example", ClientID: "c", BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("e"), 32)}
+	app, st := testApp(t, auth, nil)
+	h := app.routes()
+	ctx := context.Background()
+	me := "romaric@qovery.example"
+	_ = st.UpsertAccount(ctx, me, "r")
+	cookie := sessionCookie + "=" + sign(auth.Secret, "session", session{Email: me, Exp: time.Now().Add(time.Hour).Unix(), CSRF: "csrf9"})
+	post := func(v url.Values) *httptest.ResponseRecorder {
+		v.Set("csrf", "csrf9")
+		req := httptest.NewRequest("POST", "/app/bot-delete", strings.NewReader(v.Encode()))
+		req.Header.Set("content-type", "application/x-www-form-urlencoded")
+		req.Header.Set("cookie", cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// A Bot from an unfinished sign-in, with an app connected, gets the one-click button.
+	temp, _ := st.CreateTempBot(ctx, me)
+	key, _ := st.CreateKey(ctx, me, temp.ID, "Grok", 30)
+	req := httptest.NewRequest("GET", "/app", nil)
+	req.Header.Set("cookie", cookie)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "This Bot was never set up. Deleting it also disconnects Grok from it.") {
+		t.Fatal("no one-click delete for a never-set-up Bot")
+	}
+	if rec := post(url.Values{"bot": {temp.Handle}, "confirm": {temp.Handle}}); rec.Code != 303 {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	if b, _ := st.BotByID(ctx, temp.ID); b != nil {
+		t.Fatal("the never-set-up Bot was not deleted")
+	}
+	if _, ok := st.VerifyKey(ctx, key); ok {
+		t.Fatal("its connection still works")
+	}
+
+	// A set-up Bot needs its handle typed.
+	real, _ := st.CreateBot(ctx, me, "romaric_cos", "Romaric's chief of staff")
+	post(url.Values{"bot": {"romaric_cos"}, "confirm": {""}})
+	if b, _ := st.BotByID(ctx, real.ID); b == nil {
+		t.Fatal("deleted without confirmation")
+	}
+	post(url.Values{"bot": {"romaric_cos"}, "confirm": {"@Romaric_COS"}})
+	if b, _ := st.BotByID(ctx, real.ID); b != nil {
+		t.Fatal("not deleted with the handle typed")
+	}
+	// Someone else's Bot cannot be deleted.
+	_ = st.UpsertAccount(ctx, "other@example.org", "o")
+	other, _ := st.CreateBot(ctx, "other@example.org", "other_bot", "")
+	post(url.Values{"bot": {"other_bot"}, "confirm": {"other_bot"}})
+	if b, _ := st.BotByID(ctx, other.ID); b == nil {
+		t.Fatal("deleted another account's Bot")
+	}
+}
