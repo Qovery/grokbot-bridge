@@ -52,7 +52,16 @@ var (
 	ErrRateLimited = errors.New("too many messages sent in the last hour")
 )
 
+// MailEvent tells what happened to a message between two Bots, for
+// delivery receipts: queued, delivered (taken by the recipient) or expired.
+type MailEvent struct {
+	Kind string // queued | delivered | expired
+	Msg  *Message
+	At   time.Time
+}
+
 type Mailbox struct {
+	events   chan MailEvent // ordered; nil when nobody listens
 	mu       sync.Mutex
 	queues   map[string][]*Message
 	waiters  map[string]chan struct{}
@@ -67,6 +76,28 @@ func NewMailbox(ttl time.Duration, maxQueue, perHour int) *Mailbox {
 	return &Mailbox{
 		queues: map[string][]*Message{}, waiters: map[string]chan struct{}{}, sent: map[string][]time.Time{},
 		ttl: ttl, maxQueue: maxQueue, perHour: perHour, now: time.Now,
+	}
+}
+
+// Events returns the ordered stream of receipt events, creating it on first use.
+func (m *Mailbox) Events() <-chan MailEvent {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.events == nil {
+		m.events = make(chan MailEvent, 4096)
+	}
+	return m.events
+}
+
+// emitLocked records an event for messages between Bots. It never blocks:
+// if nobody keeps up, receipts are lost, never messages.
+func (m *Mailbox) emitLocked(kind string, msg *Message, at time.Time) {
+	if m.events == nil || msg.Kind != "message" {
+		return
+	}
+	select {
+	case m.events <- MailEvent{Kind: kind, Msg: msg, At: at}:
+	default:
 	}
 }
 
@@ -101,6 +132,7 @@ func (m *Mailbox) Put(msg *Message) error {
 	msg.ExpiresAt = now.Add(m.ttl)
 	m.queues[msg.To] = append(m.queues[msg.To], msg)
 	m.sent[msg.From] = append(m.sent[msg.From], now)
+	m.emitLocked("queued", msg, now)
 	if ch, ok := m.waiters[msg.To]; ok {
 		close(ch)
 		delete(m.waiters, msg.To)
@@ -118,6 +150,10 @@ func (m *Mailbox) Take(ctx context.Context, who string, wait time.Duration) []*M
 		m.pruneLocked(m.now())
 		if q := m.queues[who]; len(q) > 0 || wait <= 0 {
 			delete(m.queues, who)
+			now := m.now()
+			for _, msg := range q {
+				m.emitLocked("delivered", msg, now)
+			}
 			m.mu.Unlock()
 			return q
 		}
@@ -193,6 +229,7 @@ func (m *Mailbox) pruneLocked(now time.Time) {
 				kept = append(kept, msg)
 			} else if msg.Kind == "message" || msg.Kind == "answer" {
 				expired = append(expired, msg)
+				m.emitLocked("expired", msg, now)
 			}
 		}
 		if len(kept) == 0 {

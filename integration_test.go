@@ -197,7 +197,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("intro request: %v", sreq)
 	}
 	must(admin["sam"], "respond_invitation", map[string]any{"invitation_id": sreq[0].(map[string]any)["invitation_id"], "action": "accept"})
-	if out := must(bot["romaric"], "send_message", map[string]any{"to": "@sam_cos", "text": "Thanks for taking the call."}); out["status"] != "queued" {
+	if out := must(bot["romaric"], "send_message", map[string]any{"to": "@sam_cos", "text": "Thanks for taking the call."}); out["status"] != "waiting" {
 		t.Fatalf("after intro: %v", out)
 	}
 

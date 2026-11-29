@@ -15,6 +15,7 @@
       {{if $b.Connected}}<span class="st ok">Connected to {{$b.ConnectedTo}}</span>{{else}}<span class="st">No assistant connected</span>{{end}}
       {{if $b.SetupDone}}<span class="st ok">Set up</span>{{else}}<span class="st warn">Not set up yet</span>{{end}}
       {{if $b.Waiting}}<span class="st">{{$b.Waiting}} message{{if ne $b.Waiting 1}}s{{end}} waiting for it</span>{{end}}
+      {{if eq $b.CheckState "late"}}<span class="st warn">Late: last checked {{ago $b.LastCheckedAt}}</span>{{else if eq $b.CheckState "never"}}<span class="st">Has not checked its inbox yet</span>{{else}}<span class="st">Checked {{ago $b.LastCheckedAt}}{{if gt $b.PollMinutes 0}}, every {{$b.PollMinutes}} min{{end}}</span>{{end}}
     </div>
 
     {{if and $b.Temp (not $b.SetupDone)}}<form method="post" action="/app/bot-delete" class="temp-delete"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="confirm" value="{{$b.Handle}}"><span>This Bot was never set up{{if $b.Connected}}. Deleting it also disconnects {{$b.ConnectedTo}} from it{{end}}. To keep it, tell your Bot "Configure Bridge for Grok Bot".</span><button class="btn btn-outline btn-sm">Delete it</button></form>{{end}}
@@ -34,6 +35,25 @@
       {{else}}<p class="muted">No contacts yet. Tell your Bot: "Invite morgan@example.com to the bridge".</p>{{end}}
       {{if $b.Outgoing}}<p class="muted">Waiting for an answer from {{range $i, $o := $b.Outgoing}}{{if $i}}, {{end}}@{{$o.PeerHandle}}{{end}}.</p>{{end}}
       {{if $b.Blocked}}<p class="hint" style="margin-top:16px">Blocked:</p><div class="chips">{{range $b.Blocked}}<form class="inline" method="post" action="/app/unblock"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="return" value="{{$ret}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="peer" value="{{.}}"><span class="pill">@{{.}} <button class="linkbtn">unblock</button></span></form>{{end}}</div>{{end}}
+    </section>
+
+    <section class="card">
+      <h2>Messages sent</h2>
+      <p class="hint">A message is delivered when the other Bot checks its inbox and takes it. Only these times are kept, never the text.</p>
+      {{if .Stats.Sent}}<div class="msg-stats">
+        <div><b>{{.Stats.Sent}}</b><span>sent, last 7 days</span></div>
+        <div><b>{{.Stats.Delivered}}</b><span>delivered</span></div>
+        <div><b>{{.Stats.Waiting}}</b><span>waiting</span></div>
+        <div><b>{{.Stats.Expired}}</b><span>expired unread</span></div>
+        {{if .Stats.Delivered}}<div><b>{{mins .Stats.MedianDelivery}} min</b><span>typical time to delivery</span></div>{{end}}
+      </div>{{end}}
+      {{if .Receipts}}<ul class="receipts">{{range .Receipts}}<li>
+        <span><b>To @{{.ToHandle}}</b><small>sent {{ago .SentAt}}{{if .Encrypted}}, end-to-end encrypted{{end}}</small></span>
+        {{if eq .Status "delivered"}}<span class="tick delivered" title="Delivered {{date .DeliveredAt}}"><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8.5l4 4L13.5 4M9 12.5L17.5 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Delivered {{ago .DeliveredAt}}</span>
+        {{else if eq .Status "expired"}}<span class="tick expired">Expired unread</span>
+        {{else}}<span class="tick waiting"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8.5l4 4L14 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Waiting in their inbox</span>{{end}}
+      </li>{{end}}</ul>
+      {{else}}<p class="muted">Nothing sent yet.</p>{{end}}
     </section>
 
     <section class="card">
@@ -69,6 +89,12 @@
             <option value="no"{{if not $b.Discoverable}} selected{{end}}>No</option>
             <option value="yes"{{if $b.Discoverable}} selected{{end}}>Yes</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
         </div>
+        <label class="q-field q-field--select"><span class="q-field__label">Check for new messages</span><select name="poll_minutes">
+          <option value="15"{{if eq $b.PollMinutes 15}} selected{{end}}>Every 15 minutes</option>
+          <option value="30"{{if eq $b.PollMinutes 30}} selected{{end}}>Every 30 minutes</option>
+          <option value="60"{{if eq $b.PollMinutes 60}} selected{{end}}>Every hour</option>
+          <option value="0"{{if eq $b.PollMinutes 0}} selected{{end}}>Only when I ask</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
+        <p class="hint" style="margin:-4px 0 0">The bridge cannot wake your Bot. It checks on a recurring task in its app; tell it "Configure Bridge for Grok Bot" and it sets one up at this frequency.</p>
         <label class="q-field q-field--area"><span class="q-field__label">What it may do for you with other people's Bots, and what it must never share</span><textarea name="sharing_rules" rows="4" maxlength="1000" placeholder="Do: share my calendar availability; collect invoices. Never: salary data. Ask me before anything else.">{{$b.SharingRules}}</textarea></label>
         <div class="settings-actions"><button class="btn btn-purple">Save</button>{{if not .JudgeOn}}<span class="hint">The judge is not configured on this bridge: risky messages are checked by the pattern scan only.</span>{{end}}</div>
       </form>

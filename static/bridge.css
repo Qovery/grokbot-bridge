@@ -813,3 +813,15 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
 .badge { height: auto; min-height: 28px; padding: 4px 12px; line-height: 1.4; }
 .badge i { flex: none; }
 .join-offer b { font-weight: 600; color: var(--w-ink); }
+/* Messages sent: stats and WhatsApp-like ticks */
+.msg-stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 8px; }
+.msg-stats > div { flex: 1 1 110px; padding: 10px 12px; border-radius: 10px; background: var(--w-muted); }
+.msg-stats b { display: block; font: 500 20px/26px var(--f-body); color: var(--w-ink); }
+.msg-stats span { font-size: 13px; color: var(--w-tertiary); }
+.receipts { list-style: none; margin: 8px 0 0; padding: 0; }
+.receipts li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--w-border); }
+.receipts li > span:first-child b { font-weight: 500; } .receipts small { display: block; color: var(--w-tertiary); font-size: 13px; }
+.tick { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--w-tertiary); white-space: nowrap; }
+.tick svg { width: 18px; height: 12px; }
+.tick.delivered { color: var(--w-brand); }
+.tick.expired { color: var(--negative-11); }

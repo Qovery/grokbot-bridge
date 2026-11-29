@@ -341,6 +341,7 @@ func (b *Bridge) relaySend(r *http.Request, me *Bot) (any, error) {
 func (b *Bridge) relayInbox(r *http.Request, me *Bot) (any, error) {
 	wait := 0
 	fmt.Sscan(r.URL.Query().Get("wait"), &wait)
+	b.store.MarkChecked(r.Context(), me.ID)
 	msgs := b.mail.Take(r.Context(), me.ID, time.Duration(max(0, min(wait, 25)))*time.Second)
 	items := make([]map[string]any, 0, len(msgs))
 	for _, m := range msgs {

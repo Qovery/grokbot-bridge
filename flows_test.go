@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"io"
 	"net/http"
@@ -36,6 +37,7 @@ func testApp(t *testing.T, auth *AuthConfig, mailer *Mailer) (*App, *Store) {
 	br := &Bridge{auth: auth, base: auth.BaseURL, onboard: NewOnboarding(), store: st, mail: NewMailbox(time.Hour, 50, 50),
 		net: NewNetwork(time.Hour), judge: fakeJudge{}, ttl: time.Hour, mailer: mailer}
 	tpl := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))
+	go br.RecordReceipts()
 	return &App{auth: auth, store: st, tpl: tpl, base: auth.BaseURL, bridge: br}, st
 }
 
@@ -372,6 +374,13 @@ func TestConfigureStepByStep(t *testing.T) {
 		step(a[0], a[1])
 	}
 	out = step("accept", "human")
+	if next(out)["step"] != "checking" {
+		t.Fatalf("expected the checking step: %v", out)
+	}
+	out = step("checking", "30")
+	if !strings.Contains(fmt.Sprint(out["schedule"]), "every 30 minutes") {
+		t.Fatalf("no recurring task instructions: %v", out)
+	}
 	waiting, _ := next(out)["step"].(string)
 	if !strings.HasPrefix(waiting, "waiting:") || !strings.Contains(next(out)["question"].(string), "@sam_cos") {
 		t.Fatalf("waiting invitation not offered: %v", out)
@@ -385,7 +394,7 @@ func TestConfigureStepByStep(t *testing.T) {
 		t.Fatalf("finish: %v", out)
 	}
 	me, _ := st.BotByID(ctx, rom.ID)
-	if me.DisplayName != "Romaric's chief of staff" || me.Invitations != "email" || me.JudgeMode != "hold" || me.AcceptMode != "human" ||
+	if me.DisplayName != "Romaric's chief of staff" || me.Invitations != "email" || me.JudgeMode != "hold" || me.AcceptMode != "human" || me.PollMinutes != 30 ||
 		!strings.Contains(me.SharingRules, "collect invoices") || !strings.Contains(me.SharingRules, "Never: salary data") {
 		t.Fatalf("settings: %+v", me)
 	}
@@ -548,11 +557,11 @@ func TestBotPage(t *testing.T) {
 	}
 
 	rec := post("/app/settings", url.Values{"bot": {"romaric_cos"}, "return": {"/app/bots/romaric_cos"}, "display_name": {"Chief of staff"},
-		"invitations": {"email"}, "accept_mode": {"human"}, "judge_mode": {"hold"}, "discoverable": {"yes"}, "sharing_rules": {"Do: share my calendar. Never: salaries."}})
+		"invitations": {"email"}, "accept_mode": {"human"}, "judge_mode": {"hold"}, "discoverable": {"yes"}, "sharing_rules": {"Do: share my calendar. Never: salaries."}, "poll_minutes": {"15"}})
 	if rec.Code != 303 || rec.Header().Get("location") != "/app/bots/romaric_cos" {
 		t.Fatalf("save: %d %s", rec.Code, rec.Header().Get("location"))
 	}
-	if b, _ := st.BotByID(ctx, bot.ID); b.DisplayName != "Chief of staff" || b.Invitations != "email" || b.JudgeMode != "hold" || !b.Discoverable || !b.FindableByEmail || !strings.Contains(b.SharingRules, "salaries") {
+	if b, _ := st.BotByID(ctx, bot.ID); b.DisplayName != "Chief of staff" || b.Invitations != "email" || b.JudgeMode != "hold" || !b.Discoverable || !b.FindableByEmail || !strings.Contains(b.SharingRules, "salaries") || b.PollMinutes != 15 {
 		t.Fatalf("settings: %+v", b)
 	}
 	// Unknown values are ignored, and returns only go to Bot pages.
@@ -696,5 +705,92 @@ func TestInviteLinks(t *testing.T) {
 	sent, _, _ := mcpCall(t, h, "/mcp", key, "send_invitation", map[string]any{"to": "lena@acme.example"})
 	if !strings.Contains(sent["join_message"].(string), "https://bridge.example/join/") {
 		t.Fatalf("join message without a personal link: %v", sent)
+	}
+}
+
+func TestDeliveryReceipts(t *testing.T) {
+	auth := &AuthConfig{BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("r"), 32)}
+	app, st := testApp(t, auth, nil)
+	h := app.routes()
+	ctx := context.Background()
+	_ = st.UpsertAccount(ctx, "romaric@qovery.example", "r")
+	_ = st.UpsertAccount(ctx, "morgan@example.com", "m")
+	rom, _ := st.CreateBot(ctx, "romaric@qovery.example", "romaric_cos", "")
+	mor, _ := st.CreateBot(ctx, "morgan@example.com", "morgan_pa", "")
+	l, _ := st.Invite(ctx, rom.ID, mor, "", "invitation", false)
+	_, _ = st.Decide(ctx, mor.ID, l.ID, true, "test")
+	romKey, _ := st.CreateKey(ctx, rom.Owner, rom.ID, "test", 30)
+	morKey, _ := st.CreateKey(ctx, mor.Owner, mor.ID, "test", 30)
+	status := func(id string) map[string]any {
+		t.Helper()
+		var out map[string]any
+		for i := 0; i < 100; i++ { // receipts are recorded in the background
+			out, _, _ = mcpCall(t, h, "/mcp", romKey, "message_status", map[string]any{"message_id": id})
+			if out["status"] != nil {
+				return out
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return out
+	}
+
+	sent, isErr, _ := mcpCall(t, h, "/mcp", romKey, "send_message", map[string]any{"to": "@morgan_pa", "text": "Can you send the AWS invoice?"})
+	id, _ := sent["message_id"].(string)
+	if isErr || id == "" || sent["status"] != "waiting" {
+		t.Fatalf("send: %v", sent)
+	}
+	if out := status(id); out["status"] != "waiting" {
+		t.Fatalf("before pick-up: %v", out)
+	}
+	// Romaric's Bot checks first, so the next check only reports what is new.
+	mcpCall(t, h, "/mcp", romKey, "check_inbox", nil)
+
+	got, _, _ := mcpCall(t, h, "/mcp", morKey, "check_inbox", nil)
+	if items, _ := got["items"].([]any); len(items) != 1 {
+		t.Fatalf("Morgan's inbox: %v", got)
+	}
+	if b, _ := st.BotByID(ctx, mor.ID); b.LastCheckedAt == nil {
+		t.Fatal("the check was not recorded")
+	}
+	var out map[string]any
+	for i := 0; i < 100; i++ {
+		if out = status(id); out["status"] == "delivered" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if out["status"] != "delivered" || out["delivered_at"] == nil {
+		t.Fatalf("after pick-up: %v", out)
+	}
+	news, _, _ := mcpCall(t, h, "/mcp", romKey, "check_inbox", nil)
+	d, _ := news["your_messages_delivered"].([]any)
+	if len(d) != 1 || d[0].(map[string]any)["message_id"] != id {
+		t.Fatalf("the sender was not told: %v", news)
+	}
+	if again, _, _ := mcpCall(t, h, "/mcp", romKey, "check_inbox", nil); again["your_messages_delivered"] != nil {
+		t.Fatal("the same delivery was reported twice")
+	}
+	list, _, _ := mcpCall(t, h, "/mcp", romKey, "message_status", nil)
+	if stats := list["last_7_days"].(map[string]any); stats["sent"] != float64(1) || stats["delivered"] != float64(1) {
+		t.Fatalf("stats: %v", list)
+	}
+	// Morgan cannot read Romaric's receipts.
+	if out, _, _ := mcpCall(t, h, "/mcp", morKey, "message_status", map[string]any{"message_id": id}); out["status"] != nil {
+		t.Fatal("a receipt leaked to another Bot")
+	}
+
+	// Events may be recorded out of order: a pick-up still wins, an expiry never overrides it.
+	msg := &Message{ID: "msg_order", Kind: "message", From: rom.ID, To: mor.ID, SentAt: time.Now()}
+	_ = st.RecordMailEvent(ctx, MailEvent{Kind: "delivered", Msg: msg, At: time.Now()})
+	_ = st.RecordMailEvent(ctx, MailEvent{Kind: "queued", Msg: msg, At: msg.SentAt})
+	_ = st.RecordMailEvent(ctx, MailEvent{Kind: "expired", Msg: msg, At: time.Now()})
+	if r, _ := st.Receipt(ctx, rom.ID, "msg_order"); r == nil || r.Status() != "delivered" {
+		t.Fatalf("out of order: %+v", r)
+	}
+	gone := &Message{ID: "msg_gone", Kind: "message", From: rom.ID, To: mor.ID, SentAt: time.Now()}
+	_ = st.RecordMailEvent(ctx, MailEvent{Kind: "queued", Msg: gone, At: gone.SentAt})
+	_ = st.RecordMailEvent(ctx, MailEvent{Kind: "expired", Msg: gone, At: time.Now()})
+	if r, _ := st.Receipt(ctx, rom.ID, "msg_gone"); r == nil || r.Status() != "expired" {
+		t.Fatalf("expired: %+v", r)
 	}
 }

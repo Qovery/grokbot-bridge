@@ -36,7 +36,7 @@ type botRole struct {
 	Description string `json:"description"`
 }
 
-var setupOrder = []string{"role", "handle", "name", "bridge_tasks", "invitations", "findable", "protection", "accept", "waiting", "first_invite"}
+var setupOrder = []string{"role", "handle", "name", "bridge_tasks", "invitations", "findable", "protection", "accept", "checking", "waiting", "first_invite"}
 
 const askHuman = "Ask your human this question in your own words, one question at a time. Keep the options if there are any. " +
 	"Wait for their answer, then call configure with this step and their answer (for options, the matching answer value). " +
@@ -180,6 +180,14 @@ func (b *Bridge) setupQuestion(ctx context.Context, me *Bot, step string, open b
 	case "accept":
 		return &setupStep{Step: step, AnsweredBy: "your human", Current: me.AcceptMode, How: askHuman, Question: "When someone invites your Bot, who accepts?", Options: []setupOption{
 			{"human", "Me, every time (recommended)"}, {"bot", "My Bot, for people I told it about"}}}
+	case "checking":
+		cur := "only when asked"
+		if me.PollMinutes > 0 {
+			cur = fmt.Sprintf("every %d minutes", me.PollMinutes)
+		}
+		return &setupStep{Step: step, AnsweredBy: "your human", Current: cur, How: askHuman,
+			Question: "The bridge cannot wake your Bot: messages wait until your Bot checks its inbox. How often should it check?", Options: []setupOption{
+				{"15", "Every 15 minutes"}, {"30", "Every 30 minutes (recommended)"}, {"60", "Every hour"}, {"0", "Only when I ask"}}}
 	case "waiting":
 		links, _ := b.store.ListLinks(ctx, me.ID)
 		for _, l := range links {
@@ -352,6 +360,17 @@ func (b *Bridge) configure(ctx context.Context, me *Bot, raw json.RawMessage) (a
 			}
 			needsHuman = !open && v == "bot"
 			set.AcceptMode = str(v)
+		case "checking":
+			v, ok := choice("15", "30", "60", "0")
+			if !ok {
+				return nil, fmt.Errorf(`answer "15", "30", "60" or "0"`)
+			}
+			n := map[string]int{"15": 15, "30": 30, "60": 60, "0": 0}[v]
+			set.PollMinutes = &n
+			if n > 0 {
+				reply["schedule"] = fmt.Sprintf("Now set up a recurring task every %d minutes, if your app can schedule tasks, with this prompt: \"Check my Bridge for Grok Bot inbox. Tell me only about what needs me.\" "+
+					"If you cannot schedule it yourself, tell your human how to create it in your app's scheduled tasks. Until it exists, you only check when asked.", n)
+			}
 		case "waiting":
 			v, ok := choice("accept", "ignore", "block")
 			if !ok {
@@ -418,6 +437,7 @@ func (b *Bridge) configure(ctx context.Context, me *Bot, raw json.RawMessage) (a
 	reply["summary"] = map[string]any{
 		"handle": "@" + me.Handle, "name": me.DisplayName, "about": me.Bio, "who_can_invite": me.Invitations,
 		"listed_in_search": me.Discoverable, "what_you_do_over_the_bridge": me.SharingRules, "risky_messages": me.JudgeMode, "who_accepts": me.AcceptMode,
+		"checks_inbox_every_minutes": me.PollMinutes,
 	}
 	reply["tell_your_human"] = "Setup is done. Give them the summary in plain words. They can change it any time by saying \"configure Bridge for Grok Bot\"; changes that let you share more or check less then go through " + b.base + "/app."
 	return reply, nil

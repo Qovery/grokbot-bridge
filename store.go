@@ -143,6 +143,20 @@ CREATE TABLE IF NOT EXISTS invite_links (
   used_by TEXT
 );
 CREATE INDEX IF NOT EXISTS invite_links_from ON invite_links (from_bot, created_at DESC);
+-- How often a Bot says it checks its inbox, and when it last did.
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS poll_minutes INT NOT NULL DEFAULT 0;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS last_checked_at TIMESTAMPTZ;
+-- Delivery receipts: metadata only (who, to whom, when), never the text.
+CREATE TABLE IF NOT EXISTS message_receipts (
+  id TEXT PRIMARY KEY,
+  from_bot TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  to_bot TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  encrypted BOOLEAN NOT NULL DEFAULT false,
+  sent_at TIMESTAMPTZ NOT NULL,
+  delivered_at TIMESTAMPTZ,
+  expired_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS message_receipts_from ON message_receipts (from_bot, sent_at DESC);
 ALTER TABLE bots ADD COLUMN IF NOT EXISTS setup_closed BOOLEAN NOT NULL DEFAULT false;
 -- What the Bot says it does for its human, from configure. Private: never
 -- shown to contacts, only used to suggest a handle and bridge tasks.
@@ -272,6 +286,108 @@ func (s *Store) Role(ctx context.Context, bot string) string {
 func (s *Store) SetRole(ctx context.Context, bot, role string) error {
 	_, err := s.db.Exec(ctx, `UPDATE bots SET role = $2 WHERE id = $1`, bot, role)
 	return err
+}
+
+// Receipt is what the sender may know about a message: when it was sent,
+// and when the recipient's Bot took it or it expired unread.
+type Receipt struct {
+	ID, ToHandle           string
+	Encrypted              bool
+	SentAt                 time.Time
+	DeliveredAt, ExpiredAt *time.Time
+}
+
+func (r Receipt) Status() string {
+	switch {
+	case r.DeliveredAt != nil:
+		return "delivered"
+	case r.ExpiredAt != nil:
+		return "expired"
+	}
+	return "waiting"
+}
+
+// RecordMailEvent stores a receipt event from the mailbox.
+func (s *Store) RecordMailEvent(ctx context.Context, ev MailEvent) error {
+	var err error
+	switch ev.Kind {
+	case "queued":
+		_, err = s.db.Exec(ctx, `INSERT INTO message_receipts (id, from_bot, to_bot, encrypted, sent_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
+			ev.Msg.ID, ev.Msg.From, ev.Msg.To, ev.Msg.E2E, ev.Msg.SentAt)
+	case "delivered":
+		_, err = s.db.Exec(ctx, `INSERT INTO message_receipts (id, from_bot, to_bot, encrypted, sent_at, delivered_at) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (id) DO UPDATE SET delivered_at = COALESCE(message_receipts.delivered_at, EXCLUDED.delivered_at)`,
+			ev.Msg.ID, ev.Msg.From, ev.Msg.To, ev.Msg.E2E, ev.Msg.SentAt, ev.At)
+	case "expired":
+		_, err = s.db.Exec(ctx, `INSERT INTO message_receipts (id, from_bot, to_bot, encrypted, sent_at, expired_at) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (id) DO UPDATE SET expired_at = $6 WHERE message_receipts.delivered_at IS NULL`,
+			ev.Msg.ID, ev.Msg.From, ev.Msg.To, ev.Msg.E2E, ev.Msg.SentAt, ev.At)
+	}
+	return err
+}
+
+const receiptCols = `r.id, b.handle, r.encrypted, r.sent_at, r.delivered_at, r.expired_at`
+
+func (s *Store) scanReceipts(ctx context.Context, q string, args ...any) ([]Receipt, error) {
+	rows, err := s.db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Receipt
+	for rows.Next() {
+		var r Receipt
+		if err := rows.Scan(&r.ID, &r.ToHandle, &r.Encrypted, &r.SentAt, &r.DeliveredAt, &r.ExpiredAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// SentReceipts lists a Bot's latest sent messages with their status.
+func (s *Store) SentReceipts(ctx context.Context, fromBot string, limit int) ([]Receipt, error) {
+	return s.scanReceipts(ctx, `SELECT `+receiptCols+` FROM message_receipts r JOIN bots b ON b.id = r.to_bot WHERE r.from_bot = $1 ORDER BY r.sent_at DESC LIMIT $2`, fromBot, limit)
+}
+
+// Receipt returns one of a Bot's sent messages.
+func (s *Store) Receipt(ctx context.Context, fromBot, id string) (*Receipt, error) {
+	rs, err := s.scanReceipts(ctx, `SELECT `+receiptCols+` FROM message_receipts r JOIN bots b ON b.id = r.to_bot WHERE r.from_bot = $1 AND r.id = $2`, fromBot, id)
+	if err != nil || len(rs) == 0 {
+		return nil, err
+	}
+	return &rs[0], nil
+}
+
+// DeliveredSince lists a Bot's messages taken by their recipients after a time.
+func (s *Store) DeliveredSince(ctx context.Context, fromBot string, since time.Time) ([]Receipt, error) {
+	return s.scanReceipts(ctx, `SELECT `+receiptCols+` FROM message_receipts r JOIN bots b ON b.id = r.to_bot WHERE r.from_bot = $1 AND r.delivered_at > $2 ORDER BY r.delivered_at LIMIT 100`, fromBot, since)
+}
+
+// ReceiptStats sums up a Bot's sent messages over the last 7 days.
+type ReceiptStats struct {
+	Sent, Delivered, Expired, Waiting int
+	MedianDelivery                    time.Duration
+}
+
+func (s *Store) Stats(ctx context.Context, fromBot string) ReceiptStats {
+	var st ReceiptStats
+	var median *float64
+	_ = s.db.QueryRow(ctx, `SELECT count(*), count(delivered_at), count(expired_at), count(*) FILTER (WHERE delivered_at IS NULL AND expired_at IS NULL),
+		percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM delivered_at - sent_at)) FILTER (WHERE delivered_at IS NOT NULL)
+		FROM message_receipts WHERE from_bot = $1 AND sent_at > now() - interval '7 days'`, fromBot).Scan(&st.Sent, &st.Delivered, &st.Expired, &st.Waiting, &median)
+	if median != nil {
+		st.MedianDelivery = time.Duration(*median * float64(time.Second))
+	}
+	return st
+}
+
+// MarkChecked records that a Bot read its inbox and returns the previous time.
+func (s *Store) MarkChecked(ctx context.Context, bot string) *time.Time {
+	var prev *time.Time
+	_ = s.db.QueryRow(ctx, `WITH old AS (SELECT last_checked_at FROM bots WHERE id = $1)
+		UPDATE bots SET last_checked_at = now() WHERE id = $1 RETURNING (SELECT last_checked_at FROM old)`, bot).Scan(&prev)
+	return prev
 }
 
 type InviteLink struct {
@@ -443,13 +559,15 @@ type Bot struct {
 	AcceptMode, JudgeMode, SharingRules   string
 	Invitations                           string // everyone | email | nobody
 	CreatedAt                             time.Time
+	PollMinutes                           int        // how often it says it checks its inbox; 0 = only when asked
+	LastCheckedAt                         *time.Time // last time it read its inbox
 }
 
-const botCols = `id, owner, handle, display_name, bio, discoverable, findable_by_email, accept_mode, judge_mode, sharing_rules, paused, invitations, created_at`
+const botCols = `id, owner, handle, display_name, bio, discoverable, findable_by_email, accept_mode, judge_mode, sharing_rules, paused, invitations, created_at, poll_minutes, last_checked_at`
 
 func scanBot(r pgx.Row) (*Bot, error) {
 	b := &Bot{}
-	err := r.Scan(&b.ID, &b.Owner, &b.Handle, &b.DisplayName, &b.Bio, &b.Discoverable, &b.FindableByEmail, &b.AcceptMode, &b.JudgeMode, &b.SharingRules, &b.Paused, &b.Invitations, &b.CreatedAt)
+	err := r.Scan(&b.ID, &b.Owner, &b.Handle, &b.DisplayName, &b.Bio, &b.Discoverable, &b.FindableByEmail, &b.AcceptMode, &b.JudgeMode, &b.SharingRules, &b.Paused, &b.Invitations, &b.CreatedAt, &b.PollMinutes, &b.LastCheckedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -588,6 +706,7 @@ type BotSettings struct {
 	SharingRules    *string `json:"sharing_rules,omitempty"`
 	Paused          *bool   `json:"paused,omitempty"`
 	Invitations     *string `json:"invitations,omitempty"`
+	PollMinutes     *int    `json:"poll_minutes,omitempty"`
 }
 
 func (s *Store) UpdateBot(ctx context.Context, id string, u BotSettings) error {
@@ -618,6 +737,7 @@ func (s *Store) UpdateBot(ctx context.Context, id string, u BotSettings) error {
 		{"sharing_rules", strp(u.SharingRules, 4000), u.SharingRules != nil},
 		{"paused", boolp(u.Paused), u.Paused != nil},
 		{"invitations", strp(u.Invitations, 10), u.Invitations != nil},
+		{"poll_minutes", pollp(u.PollMinutes), u.PollMinutes != nil},
 	}
 	for _, p := range pairs {
 		if p.ok {
@@ -643,6 +763,21 @@ func strp(p *string, n int) string {
 	return clip(*p, n)
 }
 func boolp(p *bool) bool { return p != nil && *p }
+
+// PollChoices are the inbox-checking frequencies offered, in minutes; 0 means only when asked.
+var PollChoices = []int{15, 30, 60, 0}
+
+func pollp(p *int) int {
+	if p == nil {
+		return 0
+	}
+	for _, c := range PollChoices {
+		if *p == c {
+			return c
+		}
+	}
+	return 0
+}
 
 // Keys look like gbb_<id>.<secret>. Only a hash of the secret is stored.
 
@@ -1043,4 +1178,5 @@ func (s *Store) Prune(ctx context.Context) {
 	_, _ = s.db.Exec(ctx, `DELETE FROM activity WHERE at < now() - interval '30 days'`)
 	_, _ = s.db.Exec(ctx, `DELETE FROM pending_invites WHERE created_at < now() - interval '14 days'`)
 	_, _ = s.db.Exec(ctx, `DELETE FROM invite_links WHERE expires_at < now() - interval '30 days'`)
+	_, _ = s.db.Exec(ctx, `DELETE FROM message_receipts WHERE sent_at < now() - interval '30 days'`)
 }

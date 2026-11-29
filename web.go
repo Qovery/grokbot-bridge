@@ -44,6 +44,32 @@ var assetVersion = func() string {
 var funcs = template.FuncMap{
 	// keyname never shows something that looks like a key as a key's name.
 	"expired": func(t time.Time) bool { return time.Now().After(t) },
+	// ago says how long ago something happened, in plain words.
+	"ago": func(t any) string {
+		var at time.Time
+		switch v := t.(type) {
+		case time.Time:
+			at = v
+		case *time.Time:
+			if v == nil {
+				return "never"
+			}
+			at = *v
+		default:
+			return ""
+		}
+		d := time.Since(at)
+		switch {
+		case d < time.Minute:
+			return "just now"
+		case d < time.Hour:
+			return fmt.Sprintf("%d min ago", int(d.Minutes()))
+		case d < 48*time.Hour:
+			return fmt.Sprintf("%d h ago", int(d.Hours()))
+		}
+		return fmt.Sprintf("%d days ago", int(d.Hours()/24))
+	},
+	"mins": func(d time.Duration) int { return int(d.Round(time.Minute).Minutes()) },
 	"keyname": func(n string) string {
 		if strings.HasPrefix(strings.TrimSpace(n), KeyPrefix) {
 			return "Unnamed key"
@@ -387,6 +413,7 @@ type botView struct {
 	Connected                    []Key  // active keys this Bot is used with
 	ConnectedTo                  string // the app behind the most recent one
 	Temp, SetupDone, Invited     bool
+	CheckState                   string // never | manual | on_time | late
 }
 
 // nextStep is the dashboard checklist: connect, configure, invite.
@@ -420,9 +447,10 @@ func (a *App) botPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		links, _ := a.store.ListInviteLinks(ctx, v.ID)
+		receipts, _ := a.store.SentReceipts(ctx, v.ID, 20)
 		a.render(w, "bot.html", map[string]any{
 			"Me": s.Email, "CSRF": s.CSRF, "B": v, "Keys": mine, "Base": a.base, "Return": "/app/bots/" + v.Handle,
-			"Links": links, "NewLink": takeFlash(w, r, linkFlashCookie),
+			"Links": links, "NewLink": takeFlash(w, r, linkFlashCookie), "Receipts": receipts, "Stats": a.store.Stats(ctx, v.ID),
 			"Flash": takeFlash(w, r, flashCookie), "NewKeyValue": takeFlash(w, r, keyFlashCookie), "JudgeOn": a.bridge.judge.Enabled(),
 		})
 		return
@@ -474,6 +502,16 @@ func (a *App) dashboard(ctx context.Context, email string) ([]botView, []Key, ne
 			}
 		}
 		v.Temp = a.store.HandleTemp(ctx, v.ID)
+		switch {
+		case v.LastCheckedAt == nil:
+			v.CheckState = "never"
+		case v.PollMinutes == 0:
+			v.CheckState = "manual"
+		case time.Since(*v.LastCheckedAt) > time.Duration(2*v.PollMinutes+5)*time.Minute:
+			v.CheckState = "late"
+		default:
+			v.CheckState = "on_time"
+		}
 		v.SetupDone = a.store.SetupDone(ctx, v.ID)
 		v.Invited = len(v.Contacts) > 0 || len(v.Incoming) > 0 || a.store.HasSentInvites(ctx, v.ID)
 		step.Connected = step.Connected || len(v.Connected) > 0
@@ -635,8 +673,9 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		}
 		name, bio, rules := clip(strings.TrimSpace(r.PostFormValue("display_name")), 60), clip(strings.TrimSpace(r.PostFormValue("bio")), 280), clip(strings.TrimSpace(r.PostFormValue("sharing_rules")), 1000)
 		listed := r.PostFormValue("discoverable") == "yes"
+		poll, _ := strconv.Atoi(r.PostFormValue("poll_minutes"))
 		set := BotSettings{DisplayName: &name, Bio: &bio, SharingRules: &rules, Discoverable: &listed,
-			Invitations: pick("invitations", "everyone", "email", "nobody"), AcceptMode: pick("accept_mode", "human", "bot"), JudgeMode: pick("judge_mode", "hold", "flag", "off")}
+			PollMinutes: &poll, Invitations: pick("invitations", "everyone", "email", "nobody"), AcceptMode: pick("accept_mode", "human", "bot"), JudgeMode: pick("judge_mode", "hold", "flag", "off")}
 		if set.Invitations != nil {
 			findable := *set.Invitations != "nobody"
 			set.FindableByEmail = &findable

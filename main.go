@@ -80,6 +80,7 @@ func main() {
 			judge:  guard.NewJudge(env("ANTHROPIC_API_KEY", ""), env("JUDGE_MODEL", "claude-opus-5-5")),
 			mailer: NewMailer(env("BREVO_API_KEY", ""), env("MAIL_FROM", ""), env("MAIL_FROM_NAME", "Bridge for Grok Bot"))},
 	}
+	go app.bridge.RecordReceipts()
 
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 60 * time.Second}
 	go func() {
