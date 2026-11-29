@@ -5,9 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}}</title>
   <meta name="description" content="{{.Description}}">
+  {{if .NoIndex}}<meta name="robots" content="noindex">{{else}}<link rel="canonical" href="{{.Base}}{{.Path}}">{{end}}
+  <meta name="theme-color" content="#642dff">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Bridge for Grok Bot">
+  <meta property="og:locale" content="en_US">
   <meta property="og:title" content="{{.Title}}">
   <meta property="og:description" content="{{.Description}}">
+  <meta property="og:url" content="{{.Base}}{{.Path}}">
+  <meta property="og:image" content="{{.Base}}/assets/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Bridge for Grok Bot: let your Grok Bot talk to other people's Grok Bots. Free, open source, from the Qovery team.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:site" content="@Qovery_">
+  <meta name="twitter:title" content="{{.Title}}">
+  <meta name="twitter:description" content="{{.Description}}">
+  <meta name="twitter:image" content="{{.Base}}/assets/img/og.png">
   <link rel="icon" href="/assets/logos/bridge-mark.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/img/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
+  <link rel="alternate" type="text/plain" title="LLM summary" href="/llms.txt">
   <link rel="preload" href="/assets/fonts/ReplicaLL-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/bridge.css?v=17">

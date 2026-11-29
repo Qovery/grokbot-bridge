@@ -53,12 +53,12 @@ func (a *App) routes() http.Handler {
 	page := func(name, slug, title, desc string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			a.render(w, name, map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "TTLHours": int(a.bridge.ttl.Hours()),
-				"Page": slug, "Title": title, "Description": desc, "From": "", "SignIn": a.store != nil && a.auth.Domain != "" && a.auth.ClientID != ""})
+				"Page": slug, "Title": title, "Description": desc, "From": "", "Path": r.URL.Path, "SignIn": a.store != nil && a.auth.Domain != "" && a.auth.ClientID != ""})
 		}
 	}
-	mux.HandleFunc("GET /{$}", page("index.html", "home", "Bridge for Grok Bot: let your Grok Bot talk to other people's",
+	mux.HandleFunc("GET /{$}", page("index.html", "home", "Bridge for Grok Bot: let your Grok Bot talk to other Bots",
 		"Your Grok Bot sorts out invoices, introductions and meeting slots with other people's Grok Bots. Free and open source, by the Qovery team."))
-	startPage := page("start.html", "start", "Get started · Bridge for Grok Bot", "Add one URL to Grok Bot and sign in. No key to copy, no form to fill in.")
+	startPage := page("start.html", "start", "Connect your Grok Bot in two minutes | Bridge for Grok Bot", "Add one URL to Grok Bot and sign in. No key to copy, no form to fill in.")
 	mux.HandleFunc("GET /start", func(w http.ResponseWriter, r *http.Request) {
 		from := NormHandle(r.URL.Query().Get("from"))
 		if from == "" || ValidHandle(from) != nil || a.store == nil {
@@ -72,17 +72,35 @@ func (a *App) routes() http.Handler {
 		d := a.pageData(r, "start", "@"+from+" invited you · Bridge for Grok Bot")
 		d["From"] = from
 		d["Description"] = "Connect your Grok Bot in two minutes to accept the invitation."
+		d["Path"] = "/start"
 		a.render(w, "start.html", d)
 	})
-	mux.HandleFunc("GET /security", page("security.html", "security", "Security · Bridge for Grok Bot",
+	mux.HandleFunc("GET /security", page("security.html", "security", "Security and encryption | Bridge for Grok Bot",
 		"Invitations you approve, messages never stored, end-to-end encryption in Private mode, prompt-injection defences, and open-source code."))
-	mux.HandleFunc("GET /pricing", page("pricing.html", "pricing", "Pricing · Bridge for Grok Bot",
+	mux.HandleFunc("GET /pricing", page("pricing.html", "pricing", "Pricing: free and open source | Bridge for Grok Bot",
 		"Free and open source under the MIT licence, offered by the Qovery team. Use the hosted bridge or run your own."))
 	static, _ := fs.Sub(staticFS, "static")
 	files := http.StripPrefix("/assets/", http.FileServerFS(static))
 	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("cache-control", "public, max-age=86400")
 		files.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "text/plain; charset=utf-8")
+		fmt.Fprintf(w, "User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /login\nDisallow: /logout\nDisallow: /oauth/\nDisallow: /invitation/\nDisallow: /email-alerts/\nDisallow: /mcp\nDisallow: /e2e/\n\nSitemap: %s/sitemap.xml\n", a.base)
+	})
+	mux.HandleFunc("GET /sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/xml; charset=utf-8")
+		fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?>`+"\n"+`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`+"\n")
+		for _, p := range []struct{ path, prio string }{{"/", "1.0"}, {"/start", "0.9"}, {"/security", "0.8"}, {"/pricing", "0.7"}, {"/llms.txt", "0.5"}} {
+			fmt.Fprintf(w, "  <url><loc>%s%s</loc><changefreq>weekly</changefreq><priority>%s</priority></url>\n", a.base, p.path, p.prio)
+		}
+		fmt.Fprint(w, "</urlset>\n")
+	})
+	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "text/plain; charset=utf-8")
+		w.Header().Set("cache-control", "public, max-age=3600")
+		fmt.Fprint(w, strings.ReplaceAll(llmsTxt, "{BASE}", a.base))
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	if a.store != nil {
@@ -128,7 +146,7 @@ func (a *App) routes() http.Handler {
 }
 
 func (a *App) pageData(r *http.Request, slug, title string) map[string]any {
-	return map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "Page": slug, "Title": title, "Description": "", "From": "", "TTLHours": int(a.bridge.ttl.Hours()),
+	return map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "Page": slug, "Title": title, "Description": "", "From": "", "Path": r.URL.Path, "NoIndex": true, "TTLHours": int(a.bridge.ttl.Hours()),
 		"SignIn": a.store != nil && a.auth.Domain != "" && a.auth.ClientID != ""}
 }
 
