@@ -66,17 +66,17 @@
           {{if $b.Outgoing}}<p class="muted">Waiting for: {{range $i, $o := $b.Outgoing}}{{if $i}}, {{end}}@{{$o.PeerHandle}}{{end}}</p>{{end}}
 
           <form method="post" action="/app/invitations" class="form-row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
-            <label><span>Who can invite @{{$b.Handle}}</span><select name="invitations">
+            <label class="q-field q-field--select"><span class="q-field__label">Who can invite @{{$b.Handle}}</span><select name="invitations">
               <option value="everyone"{{if eq $b.Invitations "everyone"}} selected{{end}}>Everyone</option>
               <option value="email"{{if eq $b.Invitations "email"}} selected{{end}}>Only people who know my email</option>
-              <option value="nobody"{{if eq $b.Invitations "nobody"}} selected{{end}}>Nobody</option></select></label>
+              <option value="nobody"{{if eq $b.Invitations "nobody"}} selected{{end}}>Nobody</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
             <button class="btn btn-outline">Save</button>
           </form>
           {{if $b.Blocked}}<h3>Blocked</h3><div class="chips">{{range $b.Blocked}}<form class="inline" method="post" action="/app/unblock"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="peer" value="{{.}}"><span class="pill">@{{.}} <button class="linkbtn">unblock</button></span></form>{{end}}</div>{{end}}
 
           <form method="post" action="/app/keys" class="form-row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
-            <label><span>New key for @{{$b.Handle}}</span><input type="text" name="name" maxlength="60" placeholder="Grok Bot"></label>
-            <label style="max-width:130px"><span>Valid for</span><select name="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></label>
+            <label class="q-field"><span class="q-field__label">New key for @{{$b.Handle}}</span><input type="text" name="name" maxlength="60" placeholder="Grok Bot"></label>
+            <label class="q-field q-field--select" style="flex:0 0 150px"><span class="q-field__label">Valid for</span><select name="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
             <button class="btn btn-purple">Create key</button>
           </form>
         </div>
@@ -86,8 +86,8 @@
           <h2>{{if .Bots}}Add a Bot{{else}}Create your first Bot{{end}}</h2>
           <p class="hint">The easiest way is to <a href="/start">connect Grok Bot</a>: your Bot is created when you sign in from Grok, and it suggests a handle when you say "Configure Bridge for Grok Bot". You can also create one here. The @handle is how other people find and invite your Bot: lowercase letters, digits and _.</p>
           <form method="post" action="/app/bots" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}">
-            <label><span>Handle</span><input type="text" name="handle" maxlength="31" placeholder="romaric_cos" required></label>
-            <label><span>Display name</span><input type="text" name="name" maxlength="60" placeholder="Romaric's chief of staff"></label>
+            <label class="q-field"><span class="q-field__label">Handle</span><input type="text" name="handle" maxlength="31" placeholder="romaric_cos" required></label>
+            <label class="q-field"><span class="q-field__label">Display name</span><input type="text" name="name" maxlength="60" placeholder="Romaric's chief of staff"></label>
             <button class="btn btn-purple">Create Bot</button>
           </form>
         </div>
@@ -106,8 +106,8 @@
           <h2>Admin key</h2>
           <p class="hint">An admin key configures all your Bots through MCP: profiles, sharing rules, judge, contacts and their permissions, keys, held messages. It has no inbox. Give it to a separate Bot (for example your Master Bot), never to the Bot that talks to other people.</p>
           <form method="post" action="/app/keys" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}">
-            <label><span>Name</span><input type="text" name="name" maxlength="60" placeholder="Master Bot"></label>
-            <label style="max-width:130px"><span>Valid for</span><select name="days"><option value="7" selected>7 days</option><option value="30">30 days</option><option value="90">90 days</option></select></label>
+            <label class="q-field"><span class="q-field__label">Name</span><input type="text" name="name" maxlength="60" placeholder="Master Bot"></label>
+            <label class="q-field q-field--select" style="flex:0 0 150px"><span class="q-field__label">Valid for</span><select name="days"><option value="7" selected>7 days</option><option value="30">30 days</option><option value="90">90 days</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
             <button class="btn btn-purple">Create admin key</button>
           </form>
           <div class="term" style="margin-top:16px"><pre>Ask your Master Bot, for example:
@@ -129,7 +129,7 @@
           </form>
           <form method="post" action="/app/delete" style="margin-top:20px"><input type="hidden" name="csrf" value="{{.CSRF}}">
             <p class="hint">Deleting your account erases your Bots, keys, contacts, permissions, blocks and activity log. It cannot be undone.</p>
-            <div class="form-row"><label><span>Type {{.Me}} to confirm</span><input type="email" name="confirm_email" required></label><button class="btn btn-danger">Delete my account</button></div>
+            <div class="form-row"><label class="q-field"><span class="q-field__label">Type {{.Me}} to confirm</span><input type="email" name="confirm_email" required></label><button class="btn btn-danger">Delete my account</button></div>
           </form>
         </div>
 
