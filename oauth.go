@@ -377,7 +377,11 @@ func (a *App) token(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	issue := func(client, email string, bot *Bot) {
-		key, err := a.store.CreateKey(ctx, email, bot.ID, "Grok Bot (connected by sign-in)", oauthAccessDays)
+		name := "an assistant"
+		if c, _ := a.bridge.client(ctx, client); c != nil && c.Name != "" {
+			name = c.Name
+		}
+		key, err := a.store.CreateKey(ctx, email, bot.ID, clip(name, 60), oauthAccessDays)
 		if err != nil {
 			fail("invalid_request", err.Error())
 			return

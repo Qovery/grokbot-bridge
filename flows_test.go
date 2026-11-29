@@ -410,3 +410,42 @@ func TestConfigureStepByStep(t *testing.T) {
 		t.Fatal("an invalid answer was accepted")
 	}
 }
+
+func TestDashboardChecklistHelpers(t *testing.T) {
+	auth := &AuthConfig{BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("d"), 32)}
+	app, st := testApp(t, auth, nil)
+	ctx := context.Background()
+	_ = st.UpsertAccount(ctx, "romaric@qovery.example", "r")
+	b, _ := st.CreateTempBot(ctx, "romaric@qovery.example")
+	if !st.HandleTemp(ctx, b.ID) || st.SetupDone(ctx, b.ID) || st.HasSentInvites(ctx, b.ID) {
+		t.Fatal("a new Bot should be temporary, not set up and without invitations")
+	}
+	// Renaming drops the temporary name too.
+	if err := st.RenameBot(ctx, b.ID, "romaric_cos"); err != nil {
+		t.Fatal(err)
+	}
+	if me, _ := st.BotByID(ctx, b.ID); me.Handle != "romaric_cos" || me.DisplayName != "romaric_cos" || st.HandleTemp(ctx, b.ID) {
+		t.Fatalf("after rename: %+v", me)
+	}
+	if _, err := app.bridge.inviteByEmail(ctx, b, "lena@acme.example", ""); err != nil || !st.HasSentInvites(ctx, b.ID) {
+		t.Fatal("an invitation to someone not on the bridge should count as invited")
+	}
+	_ = st.CloseSetup(ctx, b.ID)
+	if !st.SetupDone(ctx, b.ID) {
+		t.Fatal("setup should be done once closed")
+	}
+	// Deleting takes the Bot's keys with it, and only for its owner.
+	key, _ := st.CreateKey(ctx, b.Owner, b.ID, "Cursor", 30)
+	if ok, _ := st.DeleteBot(ctx, "someone@else.example", b.ID); ok {
+		t.Fatal("another account deleted the Bot")
+	}
+	if ok, err := st.DeleteBot(ctx, b.Owner, b.ID); err != nil || !ok {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, ok := st.VerifyKey(ctx, key); ok {
+		t.Fatal("the deleted Bot's key still works")
+	}
+	if me, _ := st.BotByID(ctx, b.ID); me != nil {
+		t.Fatal("the Bot is still there")
+	}
+}

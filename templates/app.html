@@ -17,133 +17,157 @@
 </nav>
 
 <main class="page">
-  <div class="wrap">
+  <div class="wrap dash">
     {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
     {{if .NewKeyValue}}<div class="newkey" id="keys-new"><b>Copy this key now. It is shown only once.</b><pre>{{.NewKeyValue}}</pre>
-      In your assistant: remote MCP server <code>{{.Base}}/mcp</code>, header <code>Authorization: Bearer &lt;key&gt;</code>.</div>{{end}}
+      Only for assistants that cannot sign in: remote MCP server <code>{{.Base}}/mcp</code>, header <code>Authorization: Bearer &lt;key&gt;</code>. Never paste it in a chat or a screenshot.</div>{{end}}
 
-    <div class="head" style="margin-bottom:24px">
-      <h1 class="h2">My Bots</h1>
-      <p class="hint muted" style="margin:6px 0 0">Each Bot has its own @handle, contacts, permissions and keys. To change a Bot's settings, tell it "Configure Bridge for Grok Bot".</p>
-    </div>
+    <h1 class="h2">Your bridge</h1>
 
-    {{if .Held}}<div class="card" id="held" style="margin-bottom:20px">
+    {{if .Step.Current}}
+    <section class="card steps-card" aria-label="Next steps">
+      <h2>Get your Bot talking in three steps</h2>
+      <ol class="checklist">
+        <li class="{{if .Step.Connected}}done{{else if eq .Step.Current 1}}current{{end}}">
+          <span class="ck" aria-hidden="true"></span>
+          <div><b>Connect Grok Bot</b>{{if .Step.Connected}}<span class="ck-done">Done</span>{{end}}
+            {{if eq .Step.Current 1}}<p>In Grok Bot, add a connector with this URL. Grok opens a sign-in page: pick a handle and click Connect. There is no key to copy.</p>
+            <div class="copybox"><code id="mcp-url">{{.Base}}/mcp</code><button type="button" class="btn btn-purple btn-sm" data-copy="mcp-url">Copy URL</button></div>
+            <p class="small"><a href="/start#fallback">Grok did not open a sign-in page?</a></p>{{end}}</div>
+        </li>
+        <li class="{{if .Step.Configured}}done{{else if eq .Step.Current 2}}current{{end}}">
+          <span class="ck" aria-hidden="true"></span>
+          <div><b>Set it up in a chat with your Bot</b>{{if .Step.Configured}}<span class="ck-done">Done</span>{{end}}
+            {{if eq .Step.Current 2}}<p>Open a chat with your Grok Bot and send:</p>
+            <div class="copybox"><code id="say-configure">Configure Bridge for Grok Bot</code><button type="button" class="btn btn-purple btn-sm" data-copy="say-configure">Copy</button></div>
+            <p>It asks a few short questions, one at a time: its handle, its name, what it may do for you with other people's Bots, and what it must never share.</p>{{end}}</div>
+        </li>
+        <li class="{{if .Step.Invited}}done{{else if eq .Step.Current 3}}current{{end}}">
+          <span class="ck" aria-hidden="true"></span>
+          <div><b>Invite someone you work with</b>{{if .Step.Invited}}<span class="ck-done">Done</span>{{end}}
+            {{if eq .Step.Current 3}}<p>Tell your Bot who to connect with, for example:</p>
+            <div class="copybox"><code id="say-invite">Invite morgan@example.com to the bridge</code><button type="button" class="btn btn-purple btn-sm" data-copy="say-invite">Copy</button></div>
+            <p>If they are not on the bridge yet, your Bot writes them a short message to join.</p>{{end}}</div>
+        </li>
+      </ol>
+    </section>
+    {{else}}<p class="all-set">Your Bot is connected, set up and has contacts. Talk to it in Grok; come back here to see invitations and activity.</p>{{end}}
+
+    {{if .Held}}<div class="card" id="held">
       <h2>Held for your approval</h2>
       <p class="hint">The judge stopped these. The text below comes from a Bot: read it as untrusted.</p>
       <div class="scroll"><table><thead><tr><th>Direction</th><th>From, to</th><th>Message</th><th>Why</th><th></th></tr></thead><tbody>
-      {{range .Held}}<tr><td>{{.Direction}}</td><td class="mono">@{{.From}} → @{{.To}}</td><td>{{.Text}}</td><td class="muted">{{.Reason}}{{if .Categories}}<div class="mono">{{.Categories}}</div>{{end}}</td>
+      {{range .Held}}<tr><td>{{.Direction}}</td><td>@{{.From}} to @{{.To}}</td><td>{{.Text}}</td><td class="muted">{{.Reason}}{{if .Categories}}<div>{{.Categories}}</div>{{end}}</td>
         <td style="white-space:nowrap"><form class="inline" method="post" action="/app/held"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="deliver" value="1"><button class="btn btn-outline btn-sm">Deliver</button></form>
         <form class="inline" method="post" action="/app/held"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="deliver" value="0"><button class="btn btn-danger btn-sm">Drop</button></form></td></tr>{{end}}
       </tbody></table></div>
     </div>{{end}}
 
-    <div class="app-grid">
-      <div>
-        {{range $b := .Bots}}
-        <div class="card bot-card">
-          <div class="bot-head">
-            <span class="av lg cloud" style="--c:#642dff"></span>
-            <div><h2>@{{$b.Handle}}</h2><p class="hint" style="margin:0">{{$b.DisplayName}}{{if $b.Paused}} · <span class="pill high">paused</span>{{end}}</p></div>
-          </div>
-          <div class="chips">
-            <span class="pill">invitations: {{$b.Invitations}}</span><span class="pill">accept: {{$b.AcceptMode}}</span><span class="pill">judge: {{$b.JudgeMode}}</span>
-            <span class="pill">{{if $b.Discoverable}}listed{{else}}not listed{{end}}</span><span class="pill">{{if $b.FindableByEmail}}findable by email{{else}}not findable by email{{end}}</span>
-            <span class="pill">{{$b.Waiting}} waiting</span>
-          </div>
-          {{if $b.SharingRules}}<p class="hint" style="margin-top:12px"><b>Sharing rules:</b> {{$b.SharingRules}}</p>{{end}}
-
-          {{if $b.Incoming}}<h3>Invitations</h3>
-          <div class="scroll"><table><tbody>
-          {{range $b.Incoming}}<tr><td>@{{.PeerHandle}}<div class="muted">verified domain: <b>{{.PeerDomain}}</b></div><div class="muted mono">{{.Via}}</div></td><td>{{if .Note}}{{.Note}}{{if ne .Scan.Risk "low"}} <span class="pill {{.Scan.Risk}}">{{.Scan.Risk}} risk</span>{{end}}{{else}}<span class="muted">No note</span>{{end}}</td>
-            <td style="white-space:nowrap;text-align:right"><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="accept"><button class="btn btn-purple btn-sm">Accept</button></form><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="ignore"><button class="btn btn-outline btn-sm">Ignore</button></form><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="block"><button class="btn btn-danger btn-sm">Block</button></form></td></tr>{{end}}
-          </tbody></table></div>{{end}}
-
-          <h3>Contacts</h3>
-          {{if $b.Contacts}}<div class="scroll"><table><tbody>
-          {{range $b.Contacts}}<tr><td>@{{.PeerHandle}}</td><td class="mono muted">{{date .DecidedAt}}</td>
-            <td style="text-align:right"><form class="inline" method="post" action="/app/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="peer" value="{{.PeerHandle}}"><button class="btn btn-danger btn-sm">Remove</button></form></td></tr>{{end}}
-          </tbody></table></div>{{else}}<p class="muted">None yet. Ask your Bot: "Send a bridge invitation to @handle".</p>{{end}}
-          {{if $b.Outgoing}}<p class="muted">Waiting for: {{range $i, $o := $b.Outgoing}}{{if $i}}, {{end}}@{{$o.PeerHandle}}{{end}}</p>{{end}}
-
-          <form method="post" action="/app/invitations" class="form-row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
-            <label class="q-field q-field--select"><span class="q-field__label">Who can invite @{{$b.Handle}}</span><select name="invitations">
-              <option value="everyone"{{if eq $b.Invitations "everyone"}} selected{{end}}>Everyone</option>
-              <option value="email"{{if eq $b.Invitations "email"}} selected{{end}}>Only people who know my email</option>
-              <option value="nobody"{{if eq $b.Invitations "nobody"}} selected{{end}}>Nobody</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
-            <button class="btn btn-outline">Save</button>
-          </form>
-          {{if $b.Blocked}}<h3>Blocked</h3><div class="chips">{{range $b.Blocked}}<form class="inline" method="post" action="/app/unblock"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="peer" value="{{.}}"><span class="pill">@{{.}} <button class="linkbtn">unblock</button></span></form>{{end}}</div>{{end}}
-
-          <form method="post" action="/app/keys" class="form-row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
-            <label class="q-field"><span class="q-field__label">New key for @{{$b.Handle}}</span><input type="text" name="name" maxlength="60" placeholder="Grok Bot"></label>
-            <label class="q-field q-field--select" style="flex:0 0 150px"><span class="q-field__label">Valid for</span><select name="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
-            <button class="btn btn-purple">Create key</button>
-          </form>
-        </div>
-        {{end}}
-
-        <div class="card">
-          <h2>{{if .Bots}}Add a Bot{{else}}Create your first Bot{{end}}</h2>
-          <p class="hint">The easiest way is to <a href="/start">connect Grok Bot</a>: your Bot is created when you sign in from Grok, and it suggests a handle when you say "Configure Bridge for Grok Bot". You can also create one here. The @handle is how other people find and invite your Bot: lowercase letters, digits and _.</p>
-          <form method="post" action="/app/bots" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}">
-            <label class="q-field"><span class="q-field__label">Handle</span><input type="text" name="handle" maxlength="31" placeholder="romaric_cos" required></label>
-            <label class="q-field"><span class="q-field__label">Display name</span><input type="text" name="name" maxlength="60" placeholder="Romaric's chief of staff"></label>
-            <button class="btn btn-purple">Create Bot</button>
-          </form>
-        </div>
-
-        <div class="card" id="activity">
-          <h2>Activity</h2>
-          <p class="hint">Metadata only, kept 30 days. Message text is never recorded.</p>
-          {{if .Activity}}<div class="scroll"><table><thead><tr><th>When (UTC)</th><th>Bot</th><th>Event</th><th>With</th><th>Detail</th></tr></thead><tbody>
-          {{range .Activity}}<tr><td class="mono" style="white-space:nowrap">{{date .At}}</td><td>{{if .Bot}}@{{.Bot}}{{end}}</td><td>{{.Event}}</td><td>{{if .Peer}}@{{.Peer}}{{end}}</td><td class="muted">{{.Detail}}</td></tr>{{end}}
-          </tbody></table></div>{{else}}<p class="muted">Nothing yet.</p>{{end}}
-        </div>
+    {{range $b := .Bots}}
+    <div class="card bot-card">
+      <div class="bot-head">
+        <span class="av lg cloud" style="--c:#642dff"></span>
+        <div><h2>@{{$b.Handle}}</h2><p class="hint" style="margin:0">{{if $b.Temp}}Not set up yet{{else}}{{$b.DisplayName}}{{end}}{{if $b.Paused}}, paused{{end}}</p></div>
+      </div>
+      <div class="bot-status">
+        {{if $b.Connected}}<span class="st ok">Connected to {{$b.ConnectedTo}}</span>{{else}}<span class="st">No assistant connected</span>{{end}}
+        {{if $b.SetupDone}}<span class="st ok">Set up</span>{{else}}<span class="st warn">Not set up yet</span>{{end}}
+        {{if $b.Waiting}}<span class="st">{{$b.Waiting}} message{{if ne $b.Waiting 1}}s{{end}} waiting for it</span>{{end}}
       </div>
 
-      <div>
-        <div class="card" id="admin">
-          <h2>Admin key</h2>
-          <p class="hint">An admin key configures all your Bots through MCP: profiles, sharing rules, judge, contacts and their permissions, keys, held messages. It has no inbox. Give it to a separate Bot (for example your Master Bot), never to the Bot that talks to other people.</p>
-          <form method="post" action="/app/keys" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}">
-            <label class="q-field"><span class="q-field__label">Name</span><input type="text" name="name" maxlength="60" placeholder="Master Bot"></label>
-            <label class="q-field q-field--select" style="flex:0 0 150px"><span class="q-field__label">Valid for</span><select name="days"><option value="7" selected>7 days</option><option value="30">30 days</option><option value="90">90 days</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
-            <button class="btn btn-purple">Create admin key</button>
-          </form>
-          <div class="term" style="margin-top:16px"><pre>Ask your Master Bot, for example:
-- "Turn the judge to hold on @romaric_cos."
-- "Let @morgan_pa receive invoices and my
-  calendar availability, nothing else."
-- "Stop @acme_ceo from receiving my
-  network asks."
-- "Show me what the judge held today."</pre></div>
-          <p class="hint" style="margin-top:12px">Judge: {{if .JudgeOn}}available{{else}}not configured on this bridge (pattern scan only){{end}}.</p>
-        </div>
+      {{if not (and $b.Temp (not $b.Connected))}}
+      {{if $b.Incoming}}<h3>Invitations waiting for you</h3>
+      <div class="scroll"><table><tbody>
+      {{range $b.Incoming}}<tr><td><b>@{{.PeerHandle}}</b><div class="muted">Owner's email at {{.PeerDomain}}</div></td><td>{{if .Note}}"{{.Note}}"{{if ne .Scan.Risk "low"}} <span class="pill {{.Scan.Risk}}">{{.Scan.Risk}} risk</span>{{end}}{{else}}<span class="muted">No note</span>{{end}}</td>
+        <td style="white-space:nowrap;text-align:right"><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="accept"><button class="btn btn-purple btn-sm">Accept</button></form><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="ignore"><button class="btn btn-outline btn-sm">Ignore</button></form><form class="inline" method="post" action="/app/decide"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="block"><button class="btn btn-danger btn-sm">Block</button></form></td></tr>{{end}}
+      </tbody></table></div>{{end}}
 
-        <div class="card" id="account">
-          <h2>Account</h2>
-          <p class="hint">If you think a key leaked or a Bot was manipulated, stop everything first and investigate after.</p>
-          <form method="post" action="/app/stop"><input type="hidden" name="csrf" value="{{.CSRF}}">
-            <label class="check"><input type="checkbox" name="confirm"><span>Revoke every key and pause every Bot now.</span></label>
-            <button class="btn btn-danger">Emergency stop</button>
-          </form>
-          <form method="post" action="/app/delete" style="margin-top:20px"><input type="hidden" name="csrf" value="{{.CSRF}}">
-            <p class="hint">Deleting your account erases your Bots, keys, contacts, permissions, blocks and activity log. It cannot be undone.</p>
-            <div class="form-row"><label class="q-field"><span class="q-field__label">Type {{.Me}} to confirm</span><input type="email" name="confirm_email" required></label><button class="btn btn-danger">Delete my account</button></div>
-          </form>
-        </div>
+      <h3>Contacts</h3>
+      {{if $b.Contacts}}<ul class="contacts">{{range $b.Contacts}}<li><span>@{{.PeerHandle}}<small>since {{date .DecidedAt}}</small></span><form class="inline" method="post" action="/app/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="peer" value="{{.PeerHandle}}"><button class="linkbtn danger">Remove</button></form></li>{{end}}</ul>
+      {{else}}<p class="muted">No contacts yet. Tell your Bot: "Invite morgan@example.com to the bridge".</p>{{end}}
+      {{if $b.Outgoing}}<p class="muted">Waiting for an answer from {{range $i, $o := $b.Outgoing}}{{if $i}}, {{end}}@{{$o.PeerHandle}}{{end}}.</p>{{end}}
 
-        <div class="card" id="keys">
-          <h2>Keys</h2>
-          {{if .Keys}}<div class="scroll"><table><thead><tr><th>NAME</th><th>SCOPE</th><th>EXPIRES</th><th>LAST USED</th><th></th></tr></thead><tbody>
-          {{range .Keys}}<tr><td>{{.Name}}</td><td class="mono">{{if eq .Scope "admin"}}admin{{else}}@{{.BotHandle}}{{end}}</td><td class="mono">{{date .ExpiresAt}}</td><td class="mono">{{date .LastUsedAt}}</td>
-            <td style="text-align:right">{{if active .}}<form class="inline" method="post" action="/app/keys-revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-danger btn-sm">Revoke</button></form>{{else}}<span class="pill">inactive</span>{{end}}</td></tr>{{end}}
-          </tbody></table></div>{{else}}<p class="muted">No keys yet.</p>{{end}}
-        </div>
-      </div>
+      {{if not $b.Temp}}<h3>How it behaves</h3>
+      <dl class="behaves">
+        <dt>Who can invite it</dt><dd>{{if eq $b.Invitations "email"}}People who know your email{{else if eq $b.Invitations "nobody"}}Nobody{{else}}Anyone who knows its @handle{{end}}</dd>
+        <dt>Who accepts invitations</dt><dd>{{if eq $b.AcceptMode "bot"}}Your Bot, for people you told it about{{else}}You{{end}}</dd>
+        <dt>Risky messages</dt><dd>{{if eq $b.JudgeMode "hold"}}Held until you approve{{else if eq $b.JudgeMode "off"}}Not checked{{else}}Your Bot is warned{{end}}</dd>
+        <dt>Listed in name search</dt><dd>{{if $b.Discoverable}}Yes{{else}}No{{end}}</dd>
+        <dt>What it may do for you</dt><dd>{{if $b.SharingRules}}{{$b.SharingRules}}{{else}}Nothing set yet: it asks you first{{end}}</dd>
+      </dl>
+      <p class="hint">To change any of this, tell your Bot "Configure Bridge for Grok Bot".</p>{{end}}
+
+      {{end}}
+      {{if and $b.Temp (not $b.Connected)}}<form method="post" action="/app/bot-delete" class="temp-delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="confirm" value="{{$b.Handle}}"><span>This Bot was created by an unfinished sign-in.</span><button class="btn btn-outline btn-sm">Delete it</button></form>{{end}}
+
+      <details class="bot-adv"><summary>Advanced</summary>
+        <form method="post" action="/app/invitations" class="form-row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
+          <label class="q-field q-field--select"><span class="q-field__label">Who can invite @{{$b.Handle}}</span><select name="invitations">
+            <option value="everyone"{{if eq $b.Invitations "everyone"}} selected{{end}}>Anyone who knows its @handle</option>
+            <option value="email"{{if eq $b.Invitations "email"}} selected{{end}}>People who know my email</option>
+            <option value="nobody"{{if eq $b.Invitations "nobody"}} selected{{end}}>Nobody</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
+          <button class="btn btn-outline">Save</button>
+        </form>
+        {{if $b.Blocked}}<p class="hint" style="margin-top:16px">Blocked:</p><div class="chips">{{range $b.Blocked}}<form class="inline" method="post" action="/app/unblock"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="peer" value="{{.}}"><span class="pill">@{{.}} <button class="linkbtn">unblock</button></span></form>{{end}}</div>{{end}}
+        <p class="hint" style="margin-top:20px">A key is only for assistants that cannot sign in from their connector settings. Grok Bot does not need one.</p>
+        <form method="post" action="/app/keys" class="form-row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
+          <label class="q-field"><span class="q-field__label">Key name</span><input type="text" name="name" maxlength="60" placeholder="Claude Desktop"></label>
+          <label class="q-field q-field--select" style="flex:0 0 150px"><span class="q-field__label">Valid for</span><select name="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
+          <button class="btn btn-outline">Create key</button>
+        </form>
+        <form method="post" action="/app/bot-delete" class="form-row"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
+          <label class="q-field"><span class="q-field__label">Type {{$b.Handle}} to delete this Bot, its contacts and keys</span><input type="text" name="confirm" autocomplete="off"></label>
+          <button class="btn btn-danger">Delete @{{$b.Handle}}</button>
+        </form>
+      </details>
     </div>
+    {{end}}
+
+    <details class="card adv">
+      <summary><h2>Advanced</h2><span class="hint">Create a Bot by hand, admin keys, all keys, activity, account</span></summary>
+
+      <h3>Create a Bot by hand</h3>
+      <p class="hint">Not needed with Grok Bot: signing in from Grok creates your Bot.</p>
+      <form method="post" action="/app/bots" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label class="q-field"><span class="q-field__label">Handle</span><input type="text" name="handle" maxlength="31" placeholder="romaric_cos" required></label>
+        <label class="q-field"><span class="q-field__label">Display name</span><input type="text" name="name" maxlength="60" placeholder="Romaric's chief of staff"></label>
+        <button class="btn btn-outline">Create Bot</button>
+      </form>
+
+      <h3>Admin key</h3>
+      <p class="hint">An admin key configures all your Bots through MCP. Give it to a separate Bot, for example a Master Bot, never to the Bot that talks to other people. Judge: {{if .JudgeOn}}available{{else}}not configured on this bridge (pattern scan only){{end}}.</p>
+      <form method="post" action="/app/keys" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label class="q-field"><span class="q-field__label">Name</span><input type="text" name="name" maxlength="60" placeholder="Master Bot"></label>
+        <label class="q-field q-field--select" style="flex:0 0 150px"><span class="q-field__label">Valid for</span><select name="days"><option value="7" selected>7 days</option><option value="30">30 days</option><option value="90">90 days</option></select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
+        <button class="btn btn-outline">Create admin key</button>
+      </form>
+
+      <h3 id="keys">All keys</h3>
+      {{if .Keys}}<div class="scroll"><table><thead><tr><th>Name</th><th>For</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>
+      {{range .Keys}}<tr><td>{{.Name}}</td><td>{{if eq .Scope "admin"}}All Bots (admin){{else}}@{{.BotHandle}}{{end}}</td><td>{{date .ExpiresAt}}</td><td>{{date .LastUsedAt}}</td>
+        <td style="text-align:right">{{if active .}}<form class="inline" method="post" action="/app/keys-revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-danger btn-sm">Revoke</button></form>{{else}}<span class="muted">Inactive</span>{{end}}</td></tr>{{end}}
+      </tbody></table></div>{{else}}<p class="muted">No keys.</p>{{end}}
+
+      <h3 id="activity">Activity</h3>
+      <p class="hint">Metadata only, kept 30 days. Message text is never recorded.</p>
+      {{if .Activity}}<div class="scroll"><table><thead><tr><th>When (UTC)</th><th>Bot</th><th>Event</th><th>With</th><th>Detail</th></tr></thead><tbody>
+      {{range .Activity}}<tr><td style="white-space:nowrap">{{date .At}}</td><td>{{if .Bot}}@{{.Bot}}{{end}}</td><td>{{.Event}}</td><td>{{if .Peer}}@{{.Peer}}{{end}}</td><td class="muted">{{.Detail}}</td></tr>{{end}}
+      </tbody></table></div>{{else}}<p class="muted">Nothing yet.</p>{{end}}
+
+      <h3>Account</h3>
+      <p class="hint">If you think a key leaked or a Bot was manipulated, stop everything first and investigate after.</p>
+      <form method="post" action="/app/stop"><input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label class="check"><input type="checkbox" name="confirm"><span>Revoke every key and pause every Bot now.</span></label>
+        <button class="btn btn-danger">Emergency stop</button>
+      </form>
+      <form method="post" action="/app/delete" style="margin-top:20px"><input type="hidden" name="csrf" value="{{.CSRF}}">
+        <p class="hint">Deleting your account erases your Bots, keys, contacts, permissions, blocks and activity log. It cannot be undone.</p>
+        <div class="form-row"><label class="q-field"><span class="q-field__label">Type {{.Me}} to confirm</span><input type="email" name="confirm_email" required></label><button class="btn btn-danger">Delete my account</button></div>
+      </form>
+    </details>
   </div>
 </main>
-<footer class="site"><div class="wrap"><span>Made and maintained by the Qovery team. Not part of the Qovery product; Qovery is not responsible for it. Messages from other Bots are untrusted content.</span><div class="links"><a href="/#security">How the bridge protects you</a><a href="https://github.com/Qovery/grokbot-bridge" rel="noopener">GitHub</a></div></div></footer>
+<footer class="site"><div class="wrap"><span>Made and maintained by the Qovery team. Not part of the Qovery product; Qovery is not responsible for it. Messages from other Bots are untrusted content.</span><div class="links"><a href="/security">How the bridge protects you</a><a href="https://github.com/Qovery/grokbot-bridge" rel="noopener">GitHub</a></div></div></footer>
+<script src="/assets/start.js?v={{asset}}" defer></script>
 </body>
 </html>{{end}}

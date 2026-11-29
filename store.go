@@ -137,6 +137,8 @@ ALTER TABLE bots ADD COLUMN IF NOT EXISTS setup_closed BOOLEAN NOT NULL DEFAULT 
 ALTER TABLE bots ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT '';
 -- A Bot created by signing in gets a temporary handle until configure.
 ALTER TABLE bots ADD COLUMN IF NOT EXISTS handle_temp BOOLEAN NOT NULL DEFAULT false;
+-- Bots renamed from a temporary handle before this fix kept it as their name.
+UPDATE bots SET display_name = handle WHERE display_name LIKE 'new\_%' AND handle NOT LIKE 'new\_%' AND NOT handle_temp;
 `
 
 type Store struct {
@@ -240,7 +242,9 @@ func (s *Store) RenameBot(ctx context.Context, bot, handle string) error {
 	if strings.HasPrefix(handle, TempHandlePrefix) {
 		return errors.New("handles starting with new_ are reserved; choose another")
 	}
-	_, err := s.db.Exec(ctx, `UPDATE bots SET handle = $2, handle_temp = false WHERE id = $1`, bot, handle)
+	// A name that was only the old handle follows the new one.
+	_, err := s.db.Exec(ctx, `UPDATE bots SET handle = $2, handle_temp = false,
+		display_name = CASE WHEN display_name = '' OR display_name = handle THEN $2 ELSE display_name END WHERE id = $1`, bot, handle)
 	if err != nil && strings.Contains(err.Error(), "duplicate key") {
 		return errors.New("that handle is taken")
 	}
@@ -256,6 +260,30 @@ func (s *Store) Role(ctx context.Context, bot string) string {
 func (s *Store) SetRole(ctx context.Context, bot, role string) error {
 	_, err := s.db.Exec(ctx, `UPDATE bots SET role = $2 WHERE id = $1`, bot, role)
 	return err
+}
+
+// SetupDone reports whether a Bot finished configure, or was set up before it existed.
+func (s *Store) SetupDone(ctx context.Context, bot string) bool {
+	var done bool
+	_ = s.db.QueryRow(ctx, `SELECT setup_closed OR role <> '' OR sharing_rules <> '' FROM bots WHERE id = $1`, bot).Scan(&done)
+	return done
+}
+
+// HasSentInvites reports whether a Bot invited anyone, including people not on the bridge yet.
+func (s *Store) HasSentInvites(ctx context.Context, bot string) bool {
+	var n int
+	_ = s.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM links WHERE requester = $1) + (SELECT count(*) FROM pending_invites WHERE from_bot = $1)`, bot).Scan(&n)
+	return n > 0
+}
+
+// DeleteBot removes one of an owner's Bots with its keys; links, permissions
+// and blocks go with it.
+func (s *Store) DeleteBot(ctx context.Context, owner, bot string) (bool, error) {
+	if _, err := s.db.Exec(ctx, `DELETE FROM keys WHERE bot_id = $1 AND owner = $2`, bot, owner); err != nil {
+		return false, err
+	}
+	t, err := s.db.Exec(ctx, `DELETE FROM bots WHERE id = $1 AND owner = $2`, bot, owner)
+	return t.RowsAffected() == 1, err
 }
 
 func (s *Store) CloseSetup(ctx context.Context, bot string) error {

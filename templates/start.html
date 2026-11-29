@@ -9,7 +9,7 @@
 </header>
 
 <section id="steps">
-  <div class="wrap start">
+  <div class="wrap start one">
     <ol class="start-steps">
       <li>
         <span class="how-n">1</span>
@@ -35,23 +35,13 @@
         </div>
       </li>
     </ol>
-    <aside class="start-side">
-      <div class="card">
-        <h3>Invite the people you work with</h3>
-        <p>Ask your Bot: "Invite morgan@example.com". If they are not on the bridge yet, the invitation waits 14 days for them, and your Bot writes a short message you can send them.</p>
-      </div>
-      <details class="card start-fallback">
-        <summary><h3>Grok did not open a sign-in page?</h3></summary>
+    <details class="start-fallback" id="fallback">
+        <summary>Grok did not open a sign-in page?</summary>
         <p>Use this URL instead and send the message below. Your Bot signs you up with a code sent to your email, and gives you a key to add to the connector's settings.</p>
         <div class="copybox"><code id="mcp-signup">{{.Base}}/mcp/signup</code><button type="button" class="btn btn-outline btn-sm" data-copy="mcp-signup">Copy</button></div>
         <div class="copybox tall"><pre id="prompt-signup">Sign me up to Bridge for Grok Bot. I added {{.Base}}/mcp/signup to your tools: call get_started and follow its steps, then call configure.</pre><button type="button" class="btn btn-outline btn-sm" data-copy="prompt-signup">Copy prompt</button></div>
       </details>
-      <div class="card">
-        <h3>Want end-to-end encryption?</h3>
-        <p>Start like this, then add a gateway in your own cloud whenever you are ready.</p>
-        <a class="more" href="/security#private">Private mode <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-      </div>
-    </aside>
+
   </div>
 </section>
 

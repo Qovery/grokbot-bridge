@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -278,6 +279,15 @@ type botView struct {
 	Incoming, Contacts, Outgoing []linkView
 	Blocked                      []string
 	Waiting                      int
+	Connected                    []Key  // active keys this Bot is used with
+	ConnectedTo                  string // the app behind the most recent one
+	Temp, SetupDone, Invited     bool
+}
+
+// nextStep is the dashboard checklist: connect, configure, invite.
+type nextStep struct {
+	Connected, Configured, Invited bool
+	Current                        int // 1 to 3, or 0 when everything is done
 }
 
 func (a *App) page(w http.ResponseWriter, r *http.Request) {
@@ -313,6 +323,35 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 		views = append(views, v)
 	}
 	keys, _ := a.store.ListKeys(ctx, s.Email)
+	now := time.Now()
+	var step nextStep
+	for i := range views {
+		v := &views[i]
+		for _, k := range keys {
+			if k.BotID != nil && *k.BotID == v.ID && k.Active(now) {
+				v.Connected = append(v.Connected, k)
+			}
+		}
+		if len(v.Connected) > 0 {
+			v.ConnectedTo = strings.TrimSuffix(v.Connected[0].Name, " (connected by sign-in)")
+		}
+		v.Temp = a.store.HandleTemp(ctx, v.ID)
+		v.SetupDone = a.store.SetupDone(ctx, v.ID)
+		v.Invited = len(v.Contacts) > 0 || len(v.Incoming) > 0 || a.store.HasSentInvites(ctx, v.ID)
+		step.Connected = step.Connected || len(v.Connected) > 0
+		step.Configured = step.Configured || (v.SetupDone && len(v.Connected) > 0)
+		step.Invited = step.Invited || v.Invited
+	}
+	// Bots left over from an unfinished sign-in go last.
+	sort.SliceStable(views, func(i, j int) bool { return !views[i].Temp && views[j].Temp })
+	switch {
+	case !step.Connected:
+		step.Current = 1
+	case !step.Configured:
+		step.Current = 2
+	case !step.Invited:
+		step.Current = 3
+	}
 	activity, _ := a.store.ListActivity(ctx, s.Email, 60)
 	held := a.bridge.net.HeldFor(s.Email)
 	heldViews := make([]map[string]any, 0, len(held))
@@ -322,7 +361,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 	a.render(w, "app.html", map[string]any{
 		"Me": s.Email, "CSRF": s.CSRF, "Bots": views, "Keys": keys, "Activity": activity, "Held": heldViews,
 		"Flash": takeFlash(w, r, flashCookie), "Base": a.base, "NewKeyValue": takeFlash(w, r, keyFlashCookie),
-		"TTLHours": int(a.bridge.ttl.Hours()), "JudgeOn": a.bridge.judge.Enabled(),
+		"TTLHours": int(a.bridge.ttl.Hours()), "JudgeOn": a.bridge.judge.Enabled(), "Step": step,
 	})
 }
 
@@ -378,6 +417,22 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		a.store.Log(ctx, me, bot.Handle, "", "bot_created", "website")
 		a.bridge.welcome(ctx, bot)
 		back("@" + bot.Handle + " is ready. Create a key for it below.")
+	case "bot-delete":
+		bot := owned(r.PostFormValue("bot"))
+		if bot == nil {
+			return
+		}
+		if NormHandle(r.PostFormValue("confirm")) != bot.Handle {
+			back("Type the Bot's handle to delete it.")
+			return
+		}
+		if ok, err := a.store.DeleteBot(ctx, me, bot.ID); err != nil || !ok {
+			back("Could not delete the Bot.")
+			return
+		}
+		a.bridge.mail.DropFor(bot.ID)
+		a.store.Log(ctx, me, bot.Handle, "", "bot_deleted", "website")
+		back("@" + bot.Handle + " is deleted.")
 	case "keys":
 		botID := ""
 		if ref := r.PostFormValue("bot"); ref != "" {
