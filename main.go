@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"github.com/Qovery/grokbot-bridge/guard"
 	"html/template"
 	"log"
 	"net/http"
@@ -75,7 +76,7 @@ func main() {
 	app := &App{
 		auth: auth, store: store, tpl: tpl, base: base,
 		bridge: &Bridge{store: store, mail: NewMailbox(ttl, 200, 120), net: NewNetwork(ttl), ttl: ttl, allowedDomains: domains,
-			judge: NewJudge(env("ANTHROPIC_API_KEY", ""), env("JUDGE_MODEL", "claude-opus-5-5"))},
+			judge: guard.NewJudge(env("ANTHROPIC_API_KEY", ""), env("JUDGE_MODEL", "claude-opus-5-5"))},
 	}
 
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 60 * time.Second}

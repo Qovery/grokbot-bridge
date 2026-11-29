@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Qovery/grokbot-bridge/guard"
 	"sync"
 	"time"
 )
@@ -28,7 +29,7 @@ type Held struct {
 	Owner         string // the account whose human decides
 	Msg           *Message
 	ToHandle      string
-	Verdict       Verdict
+	Verdict       guard.Verdict
 	ExpiresAt     time.Time
 }
 

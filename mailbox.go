@@ -2,10 +2,11 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"github.com/Qovery/grokbot-bridge/guard"
 	"sync"
 	"time"
 )
@@ -37,8 +38,8 @@ type Message struct {
 	CanHelp    bool
 	SentAt     time.Time
 	ExpiresAt  time.Time
-	Scan       ScanResult
-	Judge      *Verdict
+	Scan       guard.ScanResult
+	Judge      *guard.Verdict
 }
 
 var (
