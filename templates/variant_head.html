@@ -1,0 +1,23 @@
+{{define "vhead"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{.Title}}</title>
+  <link rel="icon" href="/assets/logos/qovery-mark-purple.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/ReplicaLL-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/bridge.css?v=16">
+  <link rel="stylesheet" href="/assets/variants.css?v=1">
+</head>
+{{end}}
+
+{{define "vswitch"}}<div class="vswitch" role="navigation" aria-label="Design variants">
+  <span>Design preview</span>
+  <a href="/preview/a"{{if eq .Page "a"}} aria-current="page"{{end}}>A · Night shift</a>
+  <a href="/preview/b"{{if eq .Page "b"}} aria-current="page"{{end}}>B · Two desks</a>
+  <a href="/preview/c"{{if eq .Page "c"}} aria-current="page"{{end}}>C · Handles</a>
+  <a href="/">Current</a>
+</div>{{end}}
+
