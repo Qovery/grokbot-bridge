@@ -2,12 +2,14 @@
 
 You can run your own bridge, for example to keep everything in one region or to check that the code you audit is the code that runs. The bridge is one Go service and one PostgreSQL database.
 
+Replace `bridge.example.com` with your own domain everywhere below: the app URL and the Auth0 URLs must all be your origin.
+
 ## Configuration
 
 ```sh
 export DATABASE_URL=postgres://...  SESSION_SECRET=$(openssl rand -hex 32)
 export AUTH0_DOMAIN=...  AUTH0_CLIENT_ID=...  AUTH0_CLIENT_SECRET=...
-export PUBLIC_BASE_URL=https://grokbotbridge.qovery.com
+export PUBLIC_BASE_URL=https://bridge.example.com   # your own domain
 export ANTHROPIC_API_KEY=...   # optional: turns the judge on
 go run .
 ```
@@ -34,16 +36,16 @@ The bridge has its own accounts, separate from Qovery's login. Use a dedicated A
 1. **Create the tenant.** In the Auth0 dashboard, open the tenant menu, *Create tenant*. Name it `grokbot-bridge`, pick the region closest to your users (EU or US), environment *Production*.
 2. **Create the application.** *Applications > Applications > Create Application*. Name it `Bridge for Grok Bot`, type **Regular Web Applications**.
 3. **Application settings** (*Settings* tab):
-   - *Allowed Callback URLs*: `https://grokbotbridge.qovery.com/login/callback` (add the `*.qovery.dev` URL while testing, and `http://localhost:8080/login/callback` for local development).
-   - *Allowed Logout URLs*: `https://grokbotbridge.qovery.com/`
-   - *Allowed Web Origins*: `https://grokbotbridge.qovery.com`
+   - *Allowed Callback URLs*: `https://bridge.example.com/login/callback`, with your own domain (add your test URL while testing, and `http://localhost:8080/login/callback` for local development).
+   - *Allowed Logout URLs*: `https://bridge.example.com/`
+   - *Allowed Web Origins*: `https://bridge.example.com`
    - *Credentials* tab: authentication method **Client Secret (Post)**.
    - *Advanced Settings > Grant Types*: keep **Authorization Code** only. *OAuth*: **OIDC Conformant** on, JSON Web Token signature **RS256**.
 4. **Connections.**
    - *Authentication > Database > Username-Password-Authentication*: enable it for the app. Under *Password Policy*, choose *Good* or stricter. Auth0 sends a verification email on sign-up; the bridge refuses any sign-in whose email is not verified.
    - *Authentication > Social*: add **Google** and **GitHub**, each with **your own** OAuth client ID and secret (Auth0's developer keys are for testing only). For GitHub, tick the *Email address* attribute. Enable both for the app.
 5. **Security.** *Security > Attack Protection*: turn on Bot Detection, Suspicious IP Throttling, Brute-force Protection and Breached Password Detection. *Security > Multi-factor Auth* is optional.
-6. **Branding.** *Branding > Universal Login*: logo, primary colour `#642DFF`, and the tenant's friendly name `Bridge for Grok Bot` (*Settings > General*). Optionally a custom domain such as `auth.grokbotbridge.qovery.com` (*Branding > Custom Domains*), then use it as `AUTH0_DOMAIN`.
+6. **Branding.** *Branding > Universal Login*: logo, primary colour `#642DFF`, and the tenant's friendly name `Bridge for Grok Bot` (*Settings > General*). Optionally a custom domain such as `auth.bridge.example.com` (*Branding > Custom Domains*), then use it as `AUTH0_DOMAIN`.
 7. **Configure the service** with the values from the application's *Settings* tab:
 
 ```sh
