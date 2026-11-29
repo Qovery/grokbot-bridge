@@ -85,6 +85,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /app", a.page)
 	mux.HandleFunc("POST /app/{action}", a.action)
 	mux.HandleFunc("/mcp", a.bridge.ServeMCP)
+	mux.HandleFunc("/e2e/v1/", a.bridge.ServeRelay)
 	return securityHeaders(mux)
 }
 

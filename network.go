@@ -166,3 +166,22 @@ func (n *Network) DropOwner(owner string) {
 		}
 	}
 }
+
+// AskFrom reports whether askID is a live ask sent by from that includes to.
+func (n *Network) AskFrom(askID, from, to string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.prune()
+	a := n.asks[askID]
+	return a != nil && a.From == from && a.Recipients[to] && !a.Closed
+}
+
+// Mode returns the mode of a live ask.
+func (n *Network) Mode(askID string) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if a := n.asks[askID]; a != nil {
+		return a.Mode
+	}
+	return ""
+}
