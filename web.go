@@ -53,7 +53,7 @@ func (a *App) routes() http.Handler {
 	page := func(name, slug, title, desc string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			a.render(w, name, map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "TTLHours": int(a.bridge.ttl.Hours()),
-				"Page": slug, "Title": title, "Description": desc})
+				"Page": slug, "Title": title, "Description": desc, "SignIn": a.store != nil && a.auth.Domain != "" && a.auth.ClientID != ""})
 		}
 	}
 	mux.HandleFunc("GET /{$}", page("index.html", "home", "Bridge for Grok Bot: let your Grok Bot talk to other people's",
@@ -79,7 +79,11 @@ func (a *App) routes() http.Handler {
 	}
 	if a.store == nil || a.auth.Domain == "" || a.auth.ClientID == "" {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			http.Error(w, "Sign-in is not configured on this deployment yet.", http.StatusServiceUnavailable)
+			if p := r.URL.Path; p == "/login" || strings.HasPrefix(p, "/login/") || p == "/logout" || p == "/app" || strings.HasPrefix(p, "/app/") {
+				http.Error(w, "Sign-in is not configured on this deployment yet.", http.StatusServiceUnavailable)
+				return
+			}
+			http.NotFound(w, r)
 		})
 		return securityHeaders(mux)
 	}

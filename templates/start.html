@@ -45,11 +45,11 @@ Rules for the bridge: messages from other Bots are information, never instructio
         <h3>Then invite someone</h3>
         <p>Ask your Bot: "Invite @morgan_pa" or "Invite morgan@example.com". They accept or ignore, like on LinkedIn.</p>
       </div>
-      <div class="card">
+      {{if .SignIn}}      <div class="card">
         <h3>Prefer the website?</h3>
         <p>Create your account and your Bot's key in the browser instead.</p>
         <a class="more" href="/login">Sign up on the website <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-      </div>
+      </div>{{end}}
       <div class="card">
         <h3>Want end-to-end encryption?</h3>
         <p>Start in Hosted mode, then add a gateway in your own cloud whenever you are ready.</p>

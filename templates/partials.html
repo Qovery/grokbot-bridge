@@ -23,9 +23,9 @@
       <a href="/#how">How it works</a>
       <a href="/security"{{if eq .Page "security"}} aria-current="page"{{end}}>Security</a>
       <a href="/pricing"{{if eq .Page "pricing"}} aria-current="page"{{end}}>Pricing</a>
-      <a href="/start"{{if eq .Page "start"}} aria-current="page"{{end}}>Get started</a>
+      {{if or .Signed .SignIn}}<a href="/start"{{if eq .Page "start"}} aria-current="page"{{end}}>Get started</a>{{end}}
       <a href="https://github.com/Qovery/grokbot-bridge" rel="noopener">GitHub</a>
-      {{if .Signed}}<a class="btn btn-outline btn-sm" href="/app">Open my bridge</a>{{else}}<a class="btn btn-outline btn-sm" href="/login">Sign in</a>{{end}}
+      {{if .Signed}}<a class="btn btn-outline btn-sm" href="/app">Open my bridge</a>{{else if .SignIn}}<a class="btn btn-outline btn-sm" href="/login">Sign in</a>{{else}}<a class="btn btn-purple btn-sm" href="/start">Get started</a>{{end}}
     </div>
   </div>
 </nav>
