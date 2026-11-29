@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
 	"testing"
@@ -185,10 +186,30 @@ func TestBridgeCannotSubstitutePrekeys(t *testing.T) {
 	if _, err := Initiate(newParty(t).id, forged); err == nil {
 		t.Fatal("accepted an identity DH key not signed by the identity")
 	}
-	forged = b
-	forged.SPK = make([]byte, 32) // low-order point, and unsigned
-	if _, err := Initiate(newParty(t).id, forged); err == nil {
+}
+
+// A low-order (all-zero) prekey is rejected by the key agreement itself,
+// even when it carries a valid signature.
+func TestLowOrderPrekeyRejected(t *testing.T) {
+	bob := newParty(t)
+	b := bob.bundle(t, false)
+	b.SPK = make([]byte, 32)
+	b.SPKSig = ed25519.Sign(bob.id.SignPriv, spkMessage(b.SPKID, b.SPK))
+	if err := b.Verify(); err != nil {
+		t.Fatalf("test setup: the zero key should carry a valid signature: %v", err)
+	}
+	if _, err := Initiate(newParty(t).id, b); err == nil {
 		t.Fatal("accepted an all-zero prekey")
+	}
+}
+
+func TestMalformedIdentityKeyIsAnError(t *testing.T) {
+	id := &Identity{SignPriv: []byte{1, 2, 3}, DHPriv: make([]byte, 32)}
+	if _, err := id.Public(); err == nil {
+		t.Fatal("no error for a short signing key")
+	}
+	if _, err := NewSignedPreKey(1, id); err == nil {
+		t.Fatal("no error for a short signing key")
 	}
 }
 
@@ -254,6 +275,13 @@ func TestForwardAndPostCompromiseSecrecy(t *testing.T) {
 	alice, bob, _, _ := setup(t, true)
 	old := roundTrip(t, alice, bob, "yesterday")
 	stolen := bob.clone()
+	// The thief ignores the replay check and rewinds the counter: the chain
+	// key has moved on through a one-way function, so the old message key
+	// cannot be recomputed, and it was not kept.
+	stolen.Nr = old.Header.N
+	if len(stolen.Skipped) != 0 {
+		t.Fatal("a used message key was kept")
+	}
 	if _, err := stolen.Decrypt(wire(t, old)); err == nil {
 		t.Fatal("stolen state opened an old message")
 	}

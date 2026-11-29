@@ -148,6 +148,9 @@ func Scan(raw string) (string, ScanResult) {
 
 // Clip sanitises s and cuts it to n runes.
 func Clip(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
 	s, _ = Sanitize(s)
 	if r := []rune(s); len(r) > n {
 		return string(r[:n])

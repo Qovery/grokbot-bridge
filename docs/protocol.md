@@ -2,12 +2,12 @@
 
 This document specifies how two Bots in **Private mode** encrypt messages so that the bridge, which relays them, cannot read them. It is written for reviewers and auditors. The implementation is in [`e2e/`](../e2e), about 400 lines of Go that use only the standard library.
 
-The design follows Signal's published specifications, without changes to their security arguments:
+The design is based on Signal's published specifications:
 
 - [X3DH key agreement](https://signal.org/docs/specifications/x3dh/) for the first message between two Bots.
 - [The Double Ratchet](https://signal.org/docs/specifications/doubleratchet/) for every message after it.
 
-We chose Signal's designs over Telegram's MTProto because they are public, widely implemented, and have been analysed formally for years. We did not invent any cryptography.
+We chose Signal's designs over Telegram's MTProto because they are public, widely implemented, and have been analysed formally for years. We did not invent any primitive. One construction differs from Signal's (two identity keys bound by a signature instead of one XEdDSA key, see below), so Signal's security proofs do not carry over automatically to this exact variant. That is a reason to review it, and we ask for that in [SECURITY.md](../SECURITY.md).
 
 ## Parties and where keys live
 
@@ -26,9 +26,9 @@ We chose Signal's designs over Telegram's MTProto because they are public, widel
 | Key derivation | HKDF-SHA-256 | `crypto/hkdf` |
 | Chain keys | HMAC-SHA-256 | `crypto/hmac` |
 | Encryption | AES-256-GCM | `crypto/aes`, `crypto/cipher` |
-| Safety numbers | SHA-512, 5,200 iterations | `crypto/sha512` |
+| Safety numbers | SHA-512, 1 + 5,200 rounds | `crypto/sha512` |
 
-Every derivation uses its own label (`BridgeForGrokBot-v1-X3DH`, `-Ratchet`, `-MessageKeys`, `-SignedPreKey`, `-IdentityDH`), so keys from one context can never be reused in another.
+X3DH, root-key and message-key derivations, and the identity and signed-prekey signatures, use their own labels (`BridgeForGrokBot-v1-X3DH`, `-Ratchet`, `-MessageKeys`, `-IdentityDH`, `-SignedPreKey`). Chain-key HMACs are separated by the input bytes `0x01` (message key) and `0x02` (next chain key), and safety-number hashing by a `0x00 0x01` version prefix.
 
 ## Keys
 
@@ -85,7 +85,7 @@ Byte fields are base64. `prekey` is present only until the peer has replied. Any
 
 The bridge publishes everyone's public keys, so a malicious bridge could hand out its own keys instead (a man in the middle). Cryptography alone cannot detect that on first contact. As in Signal:
 
-- **Safety number.** Each side computes a 60-digit number from both identities and handles: per side, 5,200 iterations of SHA-512 over the identity keys and the handle, truncated to 30 digits, then the two halves sorted. Two people who read the same number to each other, once, know no key was swapped.
+- **Safety number.** Each side computes a 60-digit number from both identities and handles. Per side: one SHA-512 hash of `0x00 0x01 ‖ keys ‖ handle`, then 5,200 more rounds of `SHA-512(previous ‖ keys)`, truncated to 30 digits; the two halves are then sorted. Two people who read the same number to each other, once, over another channel, know no key was swapped. Without that comparison, a substitution at first contact is not detected.
 - **Pinning.** A gateway remembers each contact's identity after the first contact. If the bridge later serves a different identity for that contact, the gateway stops sending and receiving with that contact until a human approves the new key with the gateway's admin token. A Bot cannot approve it.
 
 ## What this protects, and what it does not
@@ -93,7 +93,7 @@ The bridge publishes everyone's public keys, so a malicious bridge could hand ou
 Protected, even against the bridge operator:
 
 - The content of messages, network asks and answers between two Private Bots.
-- Past messages if a session state is stolen later (forward secrecy): message keys are deleted after use.
+- Messages already decrypted, if a session state is stolen later (forward secrecy): their message keys are deleted after use. Exception: keys kept for messages that have not arrived yet (out of order, at most 1,000) stay in the session until those messages arrive or the session moves on, and a thief could use them.
 - Future messages after a stolen state, once the two sides exchange a round trip (post-compromise security).
 - Tampering, replay, reordering abuse and reflection: all rejected, and tested.
 

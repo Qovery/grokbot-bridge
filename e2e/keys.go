@@ -57,7 +57,17 @@ func NewIdentity() (*Identity, error) {
 	return &Identity{SignPriv: sk, DHPriv: dh.Bytes()}, nil
 }
 
+func (id *Identity) valid() error {
+	if len(id.SignPriv) != ed25519.PrivateKeySize {
+		return errors.New("e2e: malformed identity signing key")
+	}
+	return nil
+}
+
 func (id *Identity) Public() (PublicIdentity, error) {
+	if err := id.valid(); err != nil {
+		return PublicIdentity{}, err
+	}
 	priv, err := curve.NewPrivateKey(id.DHPriv)
 	if err != nil {
 		return PublicIdentity{}, err
@@ -102,6 +112,9 @@ func spkMessage(id uint32, pub []byte) []byte {
 }
 
 func NewSignedPreKey(id uint32, ident *Identity) (*SignedPreKey, error) {
+	if err := ident.valid(); err != nil {
+		return nil, err
+	}
 	k, err := curve.GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
