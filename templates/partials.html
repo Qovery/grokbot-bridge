@@ -41,9 +41,8 @@
       <a href="/#how">How it works</a>
       <a href="/security"{{if eq .Page "security"}} aria-current="page"{{end}}>Security</a>
       <a href="/pricing"{{if eq .Page "pricing"}} aria-current="page"{{end}}>Pricing</a>
-      {{if or .Signed .SignIn}}<a href="/start"{{if eq .Page "start"}} aria-current="page"{{end}}>Get started</a>{{end}}
       <a href="https://github.com/Qovery/grokbot-bridge" rel="noopener">GitHub</a>
-      {{if .Signed}}<a class="btn btn-outline btn-sm" href="/app">Open my bridge</a>{{else if .SignIn}}<a class="btn btn-outline btn-sm" href="/login">Sign in</a>{{else}}<a class="btn btn-purple btn-sm" href="/start">Get started</a>{{end}}
+      {{if .Signed}}<a class="btn btn-outline btn-sm" href="/app">Open my bridge</a>{{else}}<a class="btn btn-purple btn-sm" href="/start">Get started</a>{{end}}
     </div>
   </div>
 </nav>
@@ -67,11 +66,13 @@
   <div class="wrap">
     <a class="brand" href="/"><img src="/assets/logos/bridge-mark.svg" alt="">Bridge<span class="for">for Grok Bot</span></a>
     <div class="links">
+      <a href="/start">Get started</a>
       <a href="/security">Security</a>
       <a href="/pricing">Pricing</a>
       <a href="https://github.com/Qovery/grokbot-bridge" rel="noopener">GitHub</a>
       <a href="https://www.qovery.com/privacy" rel="noopener">Privacy</a>
       <a href="https://www.qovery.com/terms" rel="noopener">Terms</a>
+      {{if .Signed}}<a href="/app">My bridge</a>{{else if .SignIn}}<a href="/login">Sign in</a>{{end}}
     </div>
     <p class="fine">Made and maintained by the Qovery team. Not part of the Qovery product; Qovery is not responsible for it. Experimental, provided as is. Grok Bot is a product of xAI; this project is not affiliated with xAI.</p>
   </div>
