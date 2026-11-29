@@ -164,3 +164,109 @@ func TestParseAdmins(t *testing.T) {
 		t.Fatalf("%v", m)
 	}
 }
+
+// Only the emails in ADMIN_EMAILS reach the back office: every other way in
+// gets nothing, and changes nothing.
+func TestOnlyAdminsReachTheBackOffice(t *testing.T) {
+	auth := &AuthConfig{Domain: "auth.example", ClientID: "c", BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("s"), 32)}
+	app, st := testApp(t, auth, nil)
+	h := app.routes()
+	ctx := context.Background()
+	admin, user := "admin@qovery.example", "eve@example.com"
+	_ = st.UpsertAccount(ctx, admin, "a")
+	_ = st.UpsertAccount(ctx, user, "e")
+	bot, _ := st.CreateBot(ctx, user, "eve_pa", "")
+	key, _ := st.CreateKey(ctx, user, bot.ID, "Grok", 30)
+
+	cookie := func(secret []byte, email string, exp time.Time) string {
+		return sessionCookie + "=" + sign(secret, "session", session{Email: email, Exp: exp.Unix(), CSRF: "tok"})
+	}
+	do := func(method, path, c string, form url.Values) *httptest.ResponseRecorder {
+		var body *strings.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		} else {
+			body = strings.NewReader("")
+		}
+		req := httptest.NewRequest(method, path, body)
+		if form != nil {
+			req.Header.Set("content-type", "application/x-www-form-urlencoded")
+		}
+		if c != "" {
+			req.Header.Set("cookie", c)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	unchanged := func(who string) {
+		t.Helper()
+		if st.AccountStatus(ctx, user) != StatusActive {
+			t.Fatalf("%s changed the account status", who)
+		}
+		if _, ok := st.VerifyKey(ctx, key); !ok {
+			t.Fatalf("%s revoked keys", who)
+		}
+		if b, _ := st.BotByHandle(ctx, "eve_pa"); b == nil || b.Paused {
+			t.Fatalf("%s paused or deleted the Bot", who)
+		}
+		if log, _ := st.AdminLog(ctx, "", 10); len(log) != 0 {
+			t.Fatalf("%s wrote to the admin log", who)
+		}
+	}
+	pages := []string{"/admin", "/admin?q=eve", "/admin/users/" + user, "/admin/users/" + admin}
+	actions := []string{"block", "disable", "restore", "revoke-keys", "bot-pause", "bot-resume", "delete"}
+	form := func() url.Values {
+		return url.Values{"csrf": {"tok"}, "email": {user}, "confirm": {user}, "bot": {"eve_pa"}}
+	}
+	hour := time.Now().Add(time.Hour)
+	tries := map[string]string{
+		"nobody":              "",
+		"a non-admin":         cookie(auth.Secret, user, hour),
+		"a forged admin":      cookie(bytes.Repeat([]byte("x"), 32), admin, hour),
+		"an expired admin":    cookie(auth.Secret, admin, time.Now().Add(-time.Minute)),
+		"a longer domain":     cookie(auth.Secret, admin+".evil.com", hour),
+		"a longer local part": cookie(auth.Secret, "x"+admin, hour),
+		"a lookalike":         cookie(auth.Secret, "admin@qovery.examp1e", hour),
+		"a padded email":      cookie(auth.Secret, admin+" ", hour),
+		"a garbage cookie":    sessionCookie + "=eyJlIjoiYWRtaW5AcW92ZXJ5LmV4YW1wbGUifQ.AAAA",
+	}
+	for who, c := range tries {
+		for _, p := range pages {
+			rec := do("GET", p, c, nil)
+			if rec.Code == 200 || strings.Contains(rec.Body.String(), user) || strings.Contains(rec.Body.String(), "Platform") {
+				t.Errorf("%s opened %s: %d", who, p, rec.Code)
+			}
+			if c != "" && who == "a non-admin" && rec.Code != 404 {
+				t.Errorf("%s gets %d on %s, want 404", who, rec.Code, p)
+			}
+		}
+		for _, act := range actions {
+			if rec := do("POST", "/admin/"+act, c, form()); rec.Code != 404 {
+				t.Errorf("%s posted %s: %d", who, act, rec.Code)
+			}
+		}
+		unchanged(who)
+	}
+	if rec := do("GET", "/admin/", cookie(auth.Secret, admin, hour), nil); rec.Code == 200 {
+		t.Error("/admin/ is served")
+	}
+
+	// The admin needs the session's CSRF token too.
+	bad := form()
+	bad.Set("csrf", "wrong")
+	if rec := do("POST", "/admin/disable", cookie(auth.Secret, admin, hour), bad); rec.Code != 403 {
+		t.Fatalf("admin action without CSRF: %d", rec.Code)
+	}
+	unchanged("the admin without CSRF")
+
+	// The admin gets in, with the email in any case.
+	if rec := do("GET", "/admin", cookie(auth.Secret, "Admin@Qovery.Example", hour), nil); rec.Code != 200 || rec.Header().Get("x-robots-tag") == "" {
+		t.Fatalf("the admin is refused: %d", rec.Code)
+	}
+	// Removed from ADMIN_EMAILS: refused at once, same session.
+	app.admins = parseAdmins("")
+	if rec := do("GET", "/admin", cookie(auth.Secret, admin, hour), nil); rec.Code != 404 {
+		t.Fatalf("a removed admin still gets in: %d", rec.Code)
+	}
+}

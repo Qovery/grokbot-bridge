@@ -43,9 +43,11 @@ func (a *App) adminSession(w http.ResponseWriter, r *http.Request) *session {
 		return nil
 	}
 	if !a.isAdmin(s.Email) {
+		log.Printf("admin page refused to a signed-in non-admin (%s %s)", r.Method, r.URL.Path)
 		http.NotFound(w, r)
 		return nil
 	}
+	w.Header().Set("x-robots-tag", "noindex, nofollow")
 	return s
 }
 
@@ -114,6 +116,9 @@ func (a *App) adminUser(w http.ResponseWriter, r *http.Request) {
 func (a *App) adminAction(w http.ResponseWriter, r *http.Request) {
 	s := a.auth.Session(r)
 	if s == nil || !a.isAdmin(s.Email) {
+		if s != nil {
+			log.Printf("admin action refused to a signed-in non-admin (%s)", r.URL.Path)
+		}
 		http.NotFound(w, r)
 		return
 	}
