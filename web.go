@@ -71,7 +71,7 @@ func (a *App) routes() http.Handler {
 	page := func(name, slug, title, desc string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			a.render(w, name, map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "TTLHours": int(a.bridge.ttl.Hours()),
-				"Page": slug, "Title": title, "Description": desc, "From": "", "Path": r.URL.Path, "BG": map[string]string{"a": "a", "b": "b", "c": "c"}[r.URL.Query().Get("bg")], "SignIn": a.store != nil && a.auth.Domain != "" && a.auth.ClientID != ""})
+				"Page": slug, "Title": title, "Description": desc, "From": "", "Path": r.URL.Path, "BG": map[string]string{"a": "a", "b": "b", "c": "c", "a1": "a1", "a2": "a2", "a3": "a3", "a4": "a4", "a5": "a5", "a6": "a6"}[r.URL.Query().Get("bg")], "SignIn": a.store != nil && a.auth.Domain != "" && a.auth.ClientID != ""})
 		}
 	}
 	mux.HandleFunc("GET /{$}", page("index.html", "home", "Bridge for Grok Bot: let your Grok Bot talk to other Bots",
