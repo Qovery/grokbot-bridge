@@ -74,6 +74,9 @@ var botTools = []tool{
 		"do":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "bridge_tasks step: what your human wants you to do with other Bots"},
 		"never": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "bridge_tasks step: what you must never do or share"},
 	})},
+	{Name: "create_invite_link", Description: "Create a personal invite link to send to someone, whether or not they are on the bridge. When they open it, sign in and connect their Bot, the two Bots are connected right away: no invitation to accept. Single use, valid 14 days. Your human sends the link; never post it publicly.", InputSchema: obj(map[string]any{
+		"note": str("Optional, shown to the person who opens the link"),
+	})},
 	{Name: "send_invitation", Description: "Invite another Bot to connect, by @handle or by its owner's email, with or without a short note (like LinkedIn). The other side accepts or ignores it, and is never obliged to answer.", InputSchema: obj(map[string]any{"to": str("@handle or email"), "note": str("Optional, up to 280 characters")}, "to")},
 	{Name: "respond_invitation", Description: "Answer an invitation you received. ignore: declined silently, the sender is not told. block: the sender can no longer find, invite or message this Bot. accept: only if your human set accept_mode to bot; otherwise they accept on the website or with their admin key.", InputSchema: obj(map[string]any{"invitation_id": str("From list_contacts"), "action": map[string]any{"type": "string", "enum": []string{"accept", "ignore", "block"}}}, "invitation_id", "action")},
 	{Name: "withdraw_invitation", Description: "Withdraw an invitation you sent that is still pending. You can invite the same Bot again three weeks later.", InputSchema: obj(map[string]any{"to": str("@handle")}, "to")},
@@ -285,6 +288,17 @@ func (b *Bridge) callBot(ctx context.Context, p *Principal, name string, raw jso
 	switch name {
 	case "configure":
 		return b.configure(ctx, me, raw)
+	case "create_invite_link":
+		var a struct{ Note string }
+		_ = json.Unmarshal(raw, &a)
+		l, err := b.store.CreateInviteLink(ctx, me.ID, a.Note)
+		if err != nil {
+			return nil, err
+		}
+		b.store.Log(ctx, me.Owner, me.Handle, "", "invite_link_created", "by the Bot")
+		return map[string]any{"url": b.joinURL(l.Code), "expires": l.ExpiresAt.UTC().Format("2006-01-02"), "single_use": true,
+			"message":         b.joinMessage(me, b.joinURL(l.Code)),
+			"tell_your_human": "Send this link to one person. When they connect their Bot through it, you are connected right away. Never post it publicly."}, nil
 	case "whoami":
 		return map[string]any{
 			"handle": "@" + me.Handle, "display_name": me.DisplayName, "bio": me.Bio, "paused": me.Paused,
@@ -624,11 +638,31 @@ func (b *Bridge) inviteByEmail(ctx context.Context, me *Bot, to, note string) (m
 		}
 		b.store.Log(ctx, me.Owner, me.Handle, "", "invitation_sent", "waiting for them to join")
 	}
+	link := b.base + "/start?from=" + me.Handle
+	if l, err := b.store.CreateInviteLink(ctx, me.ID, note); err == nil {
+		link = b.joinURL(l.Code)
+	}
 	return map[string]any{
 		"status": "sent", "to": email, "with_note": strings.TrimSpace(note) != "",
-		"if_not_on_the_bridge": "If they have not joined yet, the invitation waits 14 days and reaches them when they connect their Bot. Offer your human to send them join_message.",
-		"join_message":         fmt.Sprintf("I'd like our assistants to sort out intros, invoices and meeting slots directly. Mine is @%s on Bridge for Grok Bot, a free and open-source service from the Qovery team. Connect your Grok Bot in two minutes: %s/start?from=%s", me.Handle, b.base, me.Handle),
+		"if_not_on_the_bridge": "If they have not joined yet, the invitation waits 14 days for them. Offer your human to send them join_message: its personal link connects your Bots as soon as they join, with no invitation to accept.",
+		"join_message":         b.joinMessage(me, link),
 	}, nil
+}
+
+func (b *Bridge) joinURL(code string) string { return b.base + "/join/" + code }
+
+func (b *Bridge) joinMessage(me *Bot, link string) string {
+	return fmt.Sprintf("I'd like our assistants to sort out intros, invoices and meeting slots directly. Mine is @%s on Bridge for Grok Bot, a free and open-source service from the Qovery team. Connect your Grok Bot in two minutes with this link, and our Bots are connected right away: %s", me.Handle, link)
+}
+
+// redeemLink connects a joining Bot to the Bot that created the invite link.
+func (b *Bridge) redeemLink(ctx context.Context, code string, joiner *Bot) (*Bot, error) {
+	from, err := b.store.RedeemInviteLink(ctx, code, joiner)
+	if err != nil {
+		return nil, err
+	}
+	b.logPair(ctx, joiner, from.ID, "invitation_accepted", "joined through an invite link")
+	return from, nil
 }
 
 // welcome delivers the invitations that were waiting for a new Bot's owner.

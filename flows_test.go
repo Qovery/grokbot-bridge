@@ -90,7 +90,7 @@ func TestInviteSomeoneNotOnTheBridge(t *testing.T) {
 
 	// Morgan has no account yet: the invitation waits.
 	sent, isErr, _ := mcpCall(t, h, "/mcp", key, "send_invitation", map[string]any{"to": "Morgan@Example.com", "note": "Let our Bots talk"})
-	if isErr || sent["status"] != "sent" || !strings.Contains(sent["join_message"].(string), "/start?from=romaric_cos") {
+	if isErr || sent["status"] != "sent" || !strings.Contains(sent["join_message"].(string), "https://bridge.example/join/") {
 		t.Fatalf("invite a non-member: %v", sent)
 	}
 
@@ -577,5 +577,124 @@ func TestBotPage(t *testing.T) {
 	_, _ = st.CreateBot(ctx, "other@example.org", "other_bot", "")
 	if rec := get("/app/bots/other_bot"); rec.Code != 302 || strings.Contains(rec.Body.String(), "other_bot") {
 		t.Fatal("another account's Bot page was shown")
+	}
+}
+
+func TestInviteLinks(t *testing.T) {
+	auth := &AuthConfig{Domain: "auth.example", ClientID: "c", BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("j"), 32)}
+	app, st := testApp(t, auth, nil)
+	h := app.routes()
+	ctx := context.Background()
+	do := func(method, path string, v url.Values, cookies ...string) *httptest.ResponseRecorder {
+		var body io.Reader
+		if v != nil {
+			body = strings.NewReader(v.Encode())
+		}
+		req := httptest.NewRequest(method, path, body)
+		if v != nil {
+			req.Header.Set("content-type", "application/x-www-form-urlencoded")
+		}
+		req.Header.Set("cookie", strings.Join(cookies, "; "))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	sessionFor := func(email, csrf string) string {
+		_ = st.UpsertAccount(ctx, email, "x")
+		return sessionCookie + "=" + sign(auth.Secret, "session", session{Email: email, Exp: time.Now().Add(time.Hour).Unix(), CSRF: csrf})
+	}
+
+	// Romaric's Bot creates a link.
+	_ = st.UpsertAccount(ctx, "romaric@qovery.example", "r")
+	rom, _ := st.CreateBot(ctx, "romaric@qovery.example", "romaric_cos", "Romaric's chief of staff")
+	key, _ := st.CreateKey(ctx, rom.Owner, rom.ID, "test", 30)
+	out, isErr, _ := mcpCall(t, h, "/mcp", key, "create_invite_link", map[string]any{"note": "Let our Bots talk"})
+	link, _ := out["url"].(string)
+	if isErr || !strings.HasPrefix(link, "https://bridge.example/join/") || !strings.Contains(out["message"].(string), link) {
+		t.Fatalf("create_invite_link: %v", out)
+	}
+	code := joinCode(link)
+
+	// Opening it remembers the code and says who invited.
+	rec := do("GET", "/join/"+code, nil)
+	joinSet := rec.Header().Get("set-cookie")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Romaric&#39;s chief of staff (@romaric_cos) invited you") || !strings.Contains(joinSet, joinCookie+"="+code) {
+		t.Fatalf("join page: %d %q", rec.Code, joinSet)
+	}
+	joinC := joinCookie + "=" + code
+
+	// Morgan signs in from an app: the Connect page offers the connection.
+	r2 := httptest.NewRequest("POST", "/oauth/register", strings.NewReader(`{"client_name":"Grok","redirect_uris":["https://grok.example/cb"]}`))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, r2)
+	var regOut map[string]any
+	_ = json.Unmarshal(rr.Body.Bytes(), &regOut)
+	client := regOut["client_id"].(string)
+	sum := sha256.Sum256([]byte("verifier-0123456789-0123456789-0123456789"))
+	q := url.Values{"response_type": {"code"}, "client_id": {client}, "redirect_uri": {"https://grok.example/cb"},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}}
+	morganS := sessionFor("morgan@example.com", "csrfM")
+	rec = do("GET", "/oauth/authorize?"+q.Encode(), nil, morganS, joinC)
+	m := regexp.MustCompile(`name="req" value="([^"]+)"`).FindStringSubmatch(rec.Body.String())
+	if m == nil || !strings.Contains(rec.Body.String(), "Connect with @romaric_cos") {
+		b := rec.Body.String()
+		i := strings.Index(b, "<main")
+		if i < 0 {
+			i = strings.Index(b, "<h1")
+		}
+		t.Fatalf("consent page without the offer: %d %s", rec.Code, b[max(0, i):min(len(b), i+800)])
+	}
+	rec = do("POST", "/oauth/authorize", url.Values{"req": {strings.ReplaceAll(m[1], "&#43;", "+")}, "csrf": {"csrfM"}, "bot": {"new"}, "handle": {"morgan_pa"}, "join": {code}, "decision": {"allow"}}, morganS, joinC)
+	if rec.Code != 302 || !strings.HasPrefix(rec.Header().Get("location"), "https://grok.example/cb") {
+		t.Fatalf("approve: %d %s", rec.Code, rec.Header().Get("location"))
+	}
+	mor, _ := st.BotByHandle(ctx, "morgan_pa")
+	if mor == nil || !st.Connected(ctx, rom.ID, mor.ID) {
+		t.Fatal("joining through the link did not connect the Bots")
+	}
+
+	// The link works once.
+	samS := sessionFor("sam@northwind.example", "csrfS")
+	sam, _ := st.CreateBot(ctx, "sam@northwind.example", "sam_cos", "")
+	do("POST", "/app/join", url.Values{"csrf": {"csrfS"}, "bot": {"sam_cos"}, "code": {code}}, samS)
+	if st.Connected(ctx, rom.ID, sam.ID) {
+		t.Fatal("a used link connected a second person")
+	}
+
+	// From the dashboard: the remembered invitation shows up and connects.
+	l2, _ := st.CreateInviteLink(ctx, rom.ID, "")
+	if body := do("GET", "/app", nil, samS, joinCookie+"="+l2.Code).Body.String(); !strings.Contains(body, "invited you to connect") {
+		t.Fatal("the dashboard does not offer the remembered invitation")
+	}
+	do("POST", "/app/join", url.Values{"csrf": {"csrfS"}, "bot": {"sam_cos"}, "code": {l2.Code}}, samS)
+	if !st.Connected(ctx, rom.ID, sam.ID) {
+		t.Fatal("joining from the dashboard did not connect")
+	}
+
+	// Cancelled, expired and own links do not connect.
+	lena, _ := st.CreateBot(ctx, "romaric@qovery.example", "romaric_sales", "")
+	l3, _ := st.CreateInviteLink(ctx, rom.ID, "")
+	if _, err := st.RedeemInviteLink(ctx, l3.Code, lena); err == nil || st.Connected(ctx, rom.ID, lena.ID) {
+		t.Fatal("a Bot used a link from a Bot of the same owner")
+	}
+	romS := sessionFor("romaric@qovery.example", "csrfR")
+	l4, _ := st.CreateInviteLink(ctx, rom.ID, "")
+	do("POST", "/app/invite-link-cancel", url.Values{"csrf": {"csrfR"}, "code": {l4.Code}}, romS)
+	if _, err := st.InviteLinkByCode(ctx, l4.Code); err == nil {
+		t.Fatal("a cancelled link still works")
+	}
+	l5, _ := st.CreateInviteLink(ctx, rom.ID, "")
+	_, _ = st.db.Exec(ctx, `UPDATE invite_links SET expires_at = now() - interval '1 minute' WHERE code = $1`, l5.Code)
+	if body := do("GET", "/join/"+l5.Code, nil).Body.String(); !strings.Contains(body, "expired or was already used") {
+		t.Fatal("an expired link was not reported as expired")
+	}
+	if joinCode("https://bridge.example/join/../../etc") != "" || joinCode("x") != "" {
+		t.Fatal("joinCode accepted garbage")
+	}
+
+	// Email invitations carry a personal link too.
+	sent, _, _ := mcpCall(t, h, "/mcp", key, "send_invitation", map[string]any{"to": "lena@acme.example"})
+	if !strings.Contains(sent["join_message"].(string), "https://bridge.example/join/") {
+		t.Fatalf("join message without a personal link: %v", sent)
 	}
 }

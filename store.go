@@ -131,6 +131,18 @@ CREATE TABLE IF NOT EXISTS pending_invites (
   PRIMARY KEY (email_hash, from_bot)
 );
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email_alerts BOOLEAN NOT NULL DEFAULT true;
+-- Invite links: one person joins through the link and is connected to the
+-- inviting Bot. Single use, expire after 14 days, cancellable.
+CREATE TABLE IF NOT EXISTS invite_links (
+  code TEXT PRIMARY KEY,
+  from_bot TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  used_by TEXT
+);
+CREATE INDEX IF NOT EXISTS invite_links_from ON invite_links (from_bot, created_at DESC);
 ALTER TABLE bots ADD COLUMN IF NOT EXISTS setup_closed BOOLEAN NOT NULL DEFAULT false;
 -- What the Bot says it does for its human, from configure. Private: never
 -- shown to contacts, only used to suggest a handle and bridge tasks.
@@ -260,6 +272,107 @@ func (s *Store) Role(ctx context.Context, bot string) string {
 func (s *Store) SetRole(ctx context.Context, bot, role string) error {
 	_, err := s.db.Exec(ctx, `UPDATE bots SET role = $2 WHERE id = $1`, bot, role)
 	return err
+}
+
+type InviteLink struct {
+	Code, FromBot, Note  string
+	CreatedAt, ExpiresAt time.Time
+	UsedAt               *time.Time
+	UsedBy               string // handle of the Bot that joined
+}
+
+// ErrInviteLinkUsed covers links that are unknown, used, expired or cancelled.
+var ErrInviteLinkUsed = errors.New("this invite link has expired or was already used")
+
+// CreateInviteLink makes a single-use link for a Bot, at most 20 a day.
+func (s *Store) CreateInviteLink(ctx context.Context, fromBot, note string) (*InviteLink, error) {
+	var n int
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM invite_links WHERE from_bot = $1 AND created_at > now() - interval '1 day'`, fromBot).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n >= 20 {
+		return nil, errors.New("too many invite links in the last day")
+	}
+	l := &InviteLink{Code: newID("")[:22], FromBot: fromBot, Note: clip(note, 280), ExpiresAt: time.Now().Add(PendingTTL)}
+	_, err := s.db.Exec(ctx, `INSERT INTO invite_links (code, from_bot, note, expires_at) VALUES ($1, $2, $3, $4)`, l.Code, fromBot, l.Note, l.ExpiresAt)
+	return l, err
+}
+
+// InviteLinkByCode returns a link that can still be used.
+func (s *Store) InviteLinkByCode(ctx context.Context, code string) (*InviteLink, error) {
+	l := &InviteLink{Code: code}
+	err := s.db.QueryRow(ctx, `SELECT from_bot, note, created_at, expires_at FROM invite_links WHERE code = $1 AND used_at IS NULL AND expires_at > now()`, code).
+		Scan(&l.FromBot, &l.Note, &l.CreatedAt, &l.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrInviteLinkUsed
+	}
+	return l, err
+}
+
+// ListInviteLinks returns a Bot's links from the last 30 days, newest first.
+func (s *Store) ListInviteLinks(ctx context.Context, fromBot string) ([]InviteLink, error) {
+	rows, err := s.db.Query(ctx, `SELECT l.code, l.note, l.created_at, l.expires_at, l.used_at, COALESCE(b.handle, '')
+		FROM invite_links l LEFT JOIN bots b ON b.id = l.used_by WHERE l.from_bot = $1 AND l.created_at > now() - interval '30 days' ORDER BY l.created_at DESC LIMIT 50`, fromBot)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []InviteLink
+	for rows.Next() {
+		l := InviteLink{FromBot: fromBot}
+		if err := rows.Scan(&l.Code, &l.Note, &l.CreatedAt, &l.ExpiresAt, &l.UsedAt, &l.UsedBy); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// CancelInviteLink expires an unused link of the owner's Bot.
+func (s *Store) CancelInviteLink(ctx context.Context, owner, code string) (bool, error) {
+	t, err := s.db.Exec(ctx, `UPDATE invite_links SET expires_at = now() WHERE code = $1 AND used_at IS NULL
+		AND from_bot IN (SELECT id FROM bots WHERE owner = $2)`, code, owner)
+	return t.RowsAffected() == 1, err
+}
+
+// RedeemInviteLink uses a link for a joining Bot and connects the two Bots.
+// It is atomic: a link connects once. Blocks still win, and a Bot cannot use
+// a link from a Bot of the same owner.
+func (s *Store) RedeemInviteLink(ctx context.Context, code string, joiner *Bot) (*Bot, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var fromID string
+	err = tx.QueryRow(ctx, `UPDATE invite_links SET used_at = now(), used_by = $2 WHERE code = $1 AND used_at IS NULL AND expires_at > now() RETURNING from_bot`, code, joiner.ID).Scan(&fromID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrInviteLinkUsed
+	}
+	if err != nil {
+		return nil, err
+	}
+	from, err := scanBot(tx.QueryRow(ctx, `SELECT `+botCols+` FROM bots WHERE id = $1`, fromID))
+	if err != nil || from == nil {
+		return nil, ErrInviteLinkUsed
+	}
+	if from.Owner == joiner.Owner {
+		return nil, errors.New("this invite link comes from one of your own Bots")
+	}
+	var blocked bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM blocks WHERE (bot_id = $1 AND blocked_id = $2) OR (bot_id = $2 AND blocked_id = $1))`, from.ID, joiner.ID).Scan(&blocked); err != nil {
+		return nil, err
+	}
+	if blocked {
+		return nil, ErrInviteLinkUsed
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO links (id, requester, recipient, via, status, decided_at, decided_via) VALUES ($1, $2, $3, 'invite link', 'accepted', now(), 'joined through an invite link')
+		ON CONFLICT (LEAST(requester, recipient), GREATEST(requester, recipient)) DO UPDATE SET status = 'accepted', decided_at = now(), decided_via = 'joined through an invite link'`,
+		newID("inv_")[:20], from.ID, joiner.ID)
+	if err != nil {
+		return nil, err
+	}
+	return from, tx.Commit(ctx)
 }
 
 // SetupDone reports whether a Bot finished configure, or was set up before it existed.
@@ -929,4 +1042,5 @@ func (s *Store) ListActivity(ctx context.Context, owner string, limit int) ([]Ac
 func (s *Store) Prune(ctx context.Context) {
 	_, _ = s.db.Exec(ctx, `DELETE FROM activity WHERE at < now() - interval '30 days'`)
 	_, _ = s.db.Exec(ctx, `DELETE FROM pending_invites WHERE created_at < now() - interval '14 days'`)
+	_, _ = s.db.Exec(ctx, `DELETE FROM invite_links WHERE expires_at < now() - interval '30 days'`)
 }

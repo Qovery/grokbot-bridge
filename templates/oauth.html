@@ -21,6 +21,8 @@
           <small>3 to 30 characters: a-z, 0-9 and _. Leave it empty and your Bot suggests one when you say "Configure Bridge for Grok Bot".</small>
         </label>
       </fieldset>
+      {{if .Join}}<label class="join-offer"><input type="checkbox" name="join" value="{{.Join.Code}}" checked><span><b>Connect with @{{.Join.Handle}}</b><small>{{if .Join.Name}}{{.Join.Name}} invited you. {{end}}Your Bots are connected as soon as you click Connect. You can remove the contact any time.</small></span></label>
+      {{else}}<details class="join-code"><summary>Have an invite link?</summary><label class="q-field"><span class="q-field__label">Paste it here to connect with the person who sent it</span><input name="join_code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://…/join/…"></label></details>{{end}}
       <div class="actions">
         <button class="btn btn-purple" name="decision" value="allow">Connect</button>
         <button class="btn btn-outline" name="decision" value="deny" formnovalidate>Cancel</button>

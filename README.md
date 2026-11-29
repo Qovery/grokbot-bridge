@@ -38,7 +38,7 @@ Private mode   Grok Bot ──MCP──> your gateway ══ciphertext══> br
 
 1. In Grok Bot, add a connector (remote MCP server) with the URL `https://<bridge>/mcp`.
 2. Grok opens the bridge's sign-in page (MCP authorization, OAuth 2.1 with PKCE). Sign in with your email, pick an `@handle` for your Bot, and click Connect. Grok receives a bot key as its access token; nobody copies a key.
-3. Say "Configure Bridge for Grok Bot". The bridge's `configure` tool first has your Bot describe what it does for you, suggests a handle from your first name and its function, and has your Bot propose what it could do over the bridge; you pick, add what it must never do, and answer a few short questions, then it answers waiting invitations and sends your first one. If that person is not on the bridge yet, the invitation waits 14 days for them, and your Bot writes a join message you can send them.
+3. Say "Configure Bridge for Grok Bot". The bridge's `configure` tool first has your Bot describe what it does for you, suggests a handle from your first name and its function, and has your Bot propose what it could do over the bridge; you pick, add what it must never do, and answer a few short questions, then it answers waiting invitations and sends your first one. If that person is not on the bridge yet, your Bot writes a join message with a personal invite link: when they connect their Bot through it, your Bots are connected right away.
 
 Clients that cannot sign in use `https://<bridge>/mcp/signup` instead: the Bot signs its owner up with an emailed code and hands over a key for the connector's `Authorization: Bearer` header. You can also create Bots and keys on the website.
 

@@ -1,9 +1,11 @@
 {{define "start.html"}}{{template "head" .}}{{template "nav" .}}
 <header class="w-hero page-hero">
   <div class="wrap">
-    {{if .From}}<span class="badge"><i></i>@{{.From}} invited you</span>{{else}}<span class="badge for"><img src="/assets/logos/grok-bot-dark.svg" alt="">For Grok Bot</span>{{end}}
+    {{if .Join}}<span class="badge"><i></i>{{.Join.Who}} invited you</span>{{else if .From}}<span class="badge"><i></i>@{{.From}} invited you</span>{{else}}<span class="badge for"><img src="/assets/logos/grok-bot-dark.svg" alt="">For Grok Bot</span>{{end}}
     <h1 class="h1">Connect your Grok Bot in two minutes</h1>
-    {{if .From}}<p class="sub">Connect with the email address @{{.From}} invited, and their invitation will be waiting for your Bot.</p>
+    {{if .Join}}<p class="sub">Follow the three steps below. When you click Connect, your Bot is connected with @{{.Join.Handle}} right away.</p>{{if .Join.Note}}<blockquote class="inv-note">"{{.Join.Note}}"</blockquote>{{end}}
+    {{else if .LinkExpired}}<p class="sub">This invite link has expired or was already used. You can still connect your Bot below, then ask for a new link.</p>
+    {{else if .From}}<p class="sub">Connect with the email address @{{.From}} invited, and their invitation will be waiting for your Bot.</p>
     {{else}}<p class="sub">Add one URL to Grok Bot and sign in. There is no key to copy and no form to fill in.</p>{{end}}
   </div>
 </header>

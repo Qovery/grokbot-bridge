@@ -281,6 +281,9 @@ func (a *App) authorize(w http.ResponseWriter, r *http.Request) {
 	d["Req"] = sign(a.auth.Secret, "oauth-req", oauthRequest{Client: q.Get("client_id"), Redirect: redirect, Challenge: q.Get("code_challenge"),
 		State: q.Get("state"), Email: s.Email, Exp: time.Now().Add(15 * time.Minute).Unix()})
 	d["CSRF"] = s.CSRF
+	if l, from := a.pendingJoin(r); l != nil {
+		d["Join"] = map[string]string{"Code": l.Code, "Handle": from.Handle, "Name": from.DisplayName}
+	}
 	w.Header().Set("content-security-policy", consentCSP(redirect))
 	a.render(w, "oauth.html", d)
 }
@@ -359,6 +362,17 @@ func (a *App) approve(w http.ResponseWriter, r *http.Request) {
 	if bot == nil {
 		a.oauthError(w, r, "Choose one of your Bots.")
 		return
+	}
+	// Joined through an invite link: connect with the inviter, if ticked.
+	code := joinCode(r.PostFormValue("join"))
+	if code == "" {
+		code = joinCode(r.PostFormValue("join_code"))
+	}
+	if code != "" {
+		if _, err := a.bridge.redeemLink(ctx, code, bot); err != nil {
+			a.store.Log(ctx, s.Email, bot.Handle, "", "invite_link_failed", err.Error())
+		}
+		setCookie(w, joinCookie, "", -1)
 	}
 	v.Set("code", sign(a.auth.Secret, "oauth-code", oauthCode{Client: req.Client, Redirect: req.Redirect, Challenge: req.Challenge,
 		Bot: bot.ID, Email: s.Email, Nonce: randString(16), Exp: time.Now().Add(oauthCodeTTL).Unix()}))

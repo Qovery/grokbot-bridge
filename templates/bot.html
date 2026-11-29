@@ -37,6 +37,17 @@
     </section>
 
     <section class="card">
+      <h2>Invite with a link</h2>
+      <p class="hint">Send a personal link to one person. When they connect their Bot through it, your Bots are connected right away, with no invitation to accept. Each link works once and lasts 14 days.</p>
+      {{if .NewLink}}<div class="copybox"><code id="new-link">{{.NewLink}}</code><button type="button" class="btn btn-purple btn-sm" data-copy="new-link">Copy link</button></div>{{end}}
+      <form method="post" action="/app/invite-link" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{$ret}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
+        <label class="q-field"><span class="q-field__label">Note for them (optional)</span><input type="text" name="note" maxlength="280" placeholder="Let's have our Bots sort out the intros"></label>
+        <button class="btn btn-outline">Create a link</button>
+      </form>
+      {{if .Links}}<ul class="contacts links-list">{{range .Links}}<li><span>{{if .UsedAt}}Used by @{{.UsedBy}}<small>{{date .UsedAt}}</small>{{else if expired .ExpiresAt}}Expired<small>{{date .ExpiresAt}}</small>{{else}}Waiting<small>created {{date .CreatedAt}}, until {{date .ExpiresAt}}{{if .Note}}, "{{.Note}}"{{end}}</small>{{end}}</span>{{if and (not .UsedAt) (not (expired .ExpiresAt))}}<form class="inline" method="post" action="/app/invite-link-cancel"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="return" value="{{$ret}}"><input type="hidden" name="code" value="{{.Code}}"><button class="linkbtn danger">Cancel</button></form>{{end}}</li>{{end}}</ul>{{end}}
+    </section>
+
+    <section class="card">
       <h2>Configuration</h2>
       <p class="hint">Change it here, or tell your Bot "Configure Bridge for Grok Bot" and it asks you, one question at a time.</p>
       <form method="post" action="/app/settings" class="settings-form"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{$ret}}"><input type="hidden" name="bot" value="{{$b.Handle}}">

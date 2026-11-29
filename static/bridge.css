@@ -802,3 +802,10 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
 .invite-note { margin: 0; color: var(--w-secondary); }
 .invite-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .invite-actions form { margin: 0; }
+.join-offer { display: flex; gap: 12px; align-items: flex-start; margin: 16px 0 0; padding: 14px 16px; border: 1px solid var(--w-brand-300); border-radius: 12px; background: var(--w-tint); cursor: pointer; }
+.join-offer input { margin-top: 4px; accent-color: var(--w-brand); width: 18px; height: 18px; }
+.join-offer b { display: block; font-weight: 500; } .join-offer small { color: var(--w-secondary); font-size: 14px; }
+.join-code { margin-top: 14px; } .join-code summary { cursor: pointer; color: var(--w-tertiary); font-size: 14px; } .join-code .q-field { margin-top: 10px; }
+.join-card { border-color: var(--w-brand-300); background: linear-gradient(#fff, var(--w-tint)); margin-bottom: 20px; }
+.join-card h2 { margin: 0 0 6px; font: 400 22px/28px var(--f-head); }
+.links-list { margin-top: 12px; }

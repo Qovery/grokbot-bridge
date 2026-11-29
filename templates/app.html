@@ -12,7 +12,15 @@
       <a href="/app?tab=account"{{if eq .Tab "account"}} aria-current="page"{{end}}>Account</a>
     </nav>
     {{if eq .Tab "bots"}}
-
+    {{if .Join}}<section class="card join-card">
+      <h2>{{.Join.Who}} invited you to connect</h2>
+      {{if .Join.Note}}<p class="invite-note">"{{.Join.Note}}"</p>{{end}}
+      {{if .JoinBots}}<form method="post" action="/app/join" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="code" value="{{.Join.Code}}">
+        <label class="q-field q-field--select"><span class="q-field__label">Connect with</span><select name="bot">{{range .JoinBots}}<option value="{{.Handle}}">@{{.Handle}}{{if ne .DisplayName .Handle}} ({{.DisplayName}}){{end}}</option>{{end}}</select><svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg></label>
+        <button class="btn btn-purple">Connect</button>
+      </form>
+      {{else}}<p class="hint">Connect Grok Bot first (step 1 below). This invitation is remembered: you are connected with @{{.Join.Handle}} when you click Connect in the sign-in window.</p>{{end}}
+    </section>{{end}}
     {{if .Step.Current}}
     <section class="card steps-card" aria-label="Next steps">
       <h2>Get your Bot talking in three steps</h2>

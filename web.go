@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +43,7 @@ var assetVersion = func() string {
 
 var funcs = template.FuncMap{
 	// keyname never shows something that looks like a key as a key's name.
+	"expired": func(t time.Time) bool { return time.Now().After(t) },
 	"keyname": func(n string) string {
 		if strings.HasPrefix(strings.TrimSpace(n), KeyPrefix) {
 			return "Unnamed key"
@@ -140,6 +142,7 @@ func (a *App) routes() http.Handler {
 		mux.HandleFunc("/mcp", a.bridge.ServeMCP)
 		mux.HandleFunc("/mcp/signup", a.bridge.ServeMCP)
 		mux.HandleFunc("/e2e/v1/", a.bridge.ServeRelay)
+		mux.HandleFunc("GET /join/{code}", a.joinLink)
 		// Links from invitation emails: they work without signing in.
 		mux.HandleFunc("/invitation/{token}", a.invitationLink)
 		mux.HandleFunc("/email-alerts/{token}", a.alertsLink)
@@ -194,6 +197,81 @@ func (a *App) routes() http.Handler {
 func (a *App) pageData(r *http.Request, slug, title string) map[string]any {
 	return map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "Page": slug, "Title": title, "Description": "", "From": "", "Path": r.URL.Path, "NoIndex": true, "TTLHours": int(a.bridge.ttl.Hours()),
 		"SignIn": a.store != nil && a.auth.Domain != "" && a.auth.ClientID != ""}
+}
+
+const joinCookie = "__Host-gbb_join"
+
+var joinCodeRe = regexp.MustCompile(`^[0-9a-f]{22}$`)
+
+// joinCode takes an invite link or its code and returns the code, or "".
+func joinCode(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if i := strings.LastIndex(raw, "/join/"); i >= 0 {
+		raw = raw[i+len("/join/"):]
+	}
+	raw = strings.Trim(raw, "/ ")
+	if joinCodeRe.MatchString(raw) {
+		return raw
+	}
+	return ""
+}
+
+// pendingJoin returns the invite link remembered in this browser, if still usable.
+func (a *App) pendingJoin(r *http.Request) (*InviteLink, *Bot) {
+	c, err := r.Cookie(joinCookie)
+	if err != nil || a.store == nil {
+		return nil, nil
+	}
+	return a.inviteLink(r.Context(), joinCode(c.Value))
+}
+
+func (a *App) inviteLink(ctx context.Context, code string) (*InviteLink, *Bot) {
+	if code == "" {
+		return nil, nil
+	}
+	l, err := a.store.InviteLinkByCode(ctx, code)
+	if err != nil {
+		return nil, nil
+	}
+	from, _ := a.store.BotByID(ctx, l.FromBot)
+	if from == nil {
+		return nil, nil
+	}
+	return l, from
+}
+
+// joinView describes the invite link remembered in this browser, for the dashboard.
+func joinView(a *App, r *http.Request) map[string]string {
+	l, from := a.pendingJoin(r)
+	if l == nil {
+		return nil
+	}
+	who := "@" + from.Handle
+	if from.DisplayName != "" && from.DisplayName != from.Handle {
+		who = from.DisplayName + " (@" + from.Handle + ")"
+	}
+	return map[string]string{"Who": who, "Handle": from.Handle, "Note": l.Note, "Code": l.Code}
+}
+
+// joinLink opens an invite link: it remembers the code through sign-in and
+// shows the setup steps with who invited.
+func (a *App) joinLink(w http.ResponseWriter, r *http.Request) {
+	d := a.pageData(r, "start", "You are invited | Bridge for Grok Bot")
+	d["Path"] = "/start"
+	l, from := a.inviteLink(r.Context(), joinCode(r.PathValue("code")))
+	if l == nil {
+		d["LinkExpired"] = true
+		a.render(w, "start.html", d)
+		return
+	}
+	setCookie(w, joinCookie, l.Code, int(time.Until(l.ExpiresAt).Seconds()))
+	who := "@" + from.Handle
+	if from.DisplayName != "" && from.DisplayName != from.Handle {
+		who = from.DisplayName + " (@" + from.Handle + ")"
+	}
+	d["Join"] = map[string]string{"Who": who, "Handle": from.Handle, "Note": l.Note, "Code": l.Code}
+	d["Description"] = who + " invited you to connect your Grok Bot."
+	a.render(w, "start.html", d)
 }
 
 // invitationLink lets the owner of a Bot answer an invitation from the email
@@ -341,8 +419,10 @@ func (a *App) botPage(w http.ResponseWriter, r *http.Request) {
 				mine = append(mine, k)
 			}
 		}
+		links, _ := a.store.ListInviteLinks(ctx, v.ID)
 		a.render(w, "bot.html", map[string]any{
 			"Me": s.Email, "CSRF": s.CSRF, "B": v, "Keys": mine, "Base": a.base, "Return": "/app/bots/" + v.Handle,
+			"Links": links, "NewLink": takeFlash(w, r, linkFlashCookie),
 			"Flash": takeFlash(w, r, flashCookie), "NewKeyValue": takeFlash(w, r, keyFlashCookie), "JudgeOn": a.bridge.judge.Enabled(),
 		})
 		return
@@ -435,7 +515,8 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 		"Me": s.Email, "CSRF": s.CSRF, "Bots": views, "Keys": keys, "Activity": activity, "Held": heldViews,
 		"Flash": takeFlash(w, r, flashCookie), "Base": a.base, "NewKeyValue": takeFlash(w, r, keyFlashCookie),
 		"TTLHours": int(a.bridge.ttl.Hours()), "JudgeOn": a.bridge.judge.Enabled(), "Step": step,
-		"Tab":     dashTab(r.URL.Query().Get("tab")),
+		"Tab":  dashTab(r.URL.Query().Get("tab")),
+		"Join": joinView(a, r), "JoinBots": views,
 		"Waiting": waitingInvites(views) + len(heldViews),
 	})
 }
@@ -444,8 +525,9 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 // messages. Cookies rather than the URL, so a key never lands in history or
 // access logs and nobody can craft a link that puts their text on the page.
 const (
-	keyFlashCookie = "__Host-gbb_newkey"
-	flashCookie    = "__Host-gbb_flash"
+	keyFlashCookie  = "__Host-gbb_newkey"
+	flashCookie     = "__Host-gbb_flash"
+	linkFlashCookie = "__Host-gbb_linkflash"
 )
 
 func setFlash(w http.ResponseWriter, name, value string) {
@@ -506,6 +588,37 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		a.store.Log(ctx, me, bot.Handle, "", "bot_created", "website")
 		a.bridge.welcome(ctx, bot)
 		back("@" + bot.Handle + " is ready. Create a key for it below.")
+	case "invite-link":
+		bot := owned(r.PostFormValue("bot"))
+		if bot == nil {
+			return
+		}
+		l, err := a.store.CreateInviteLink(ctx, bot.ID, r.PostFormValue("note"))
+		if err != nil {
+			back(err.Error())
+			return
+		}
+		a.store.Log(ctx, me, bot.Handle, "", "invite_link_created", "website")
+		setFlash(w, linkFlashCookie, a.bridge.joinURL(l.Code))
+		back("Link created. Send it to one person; it works once and lasts 14 days.")
+	case "invite-link-cancel":
+		if ok, err := a.store.CancelInviteLink(ctx, me, r.PostFormValue("code")); err != nil || !ok {
+			back("That link could not be cancelled: it may be used or expired already.")
+			return
+		}
+		back("Link cancelled.")
+	case "join":
+		bot := owned(r.PostFormValue("bot"))
+		if bot == nil {
+			return
+		}
+		from, err := a.bridge.redeemLink(ctx, joinCode(r.PostFormValue("code")), bot)
+		setCookie(w, joinCookie, "", -1)
+		if err != nil {
+			back(err.Error())
+			return
+		}
+		back("@" + bot.Handle + " and @" + from.Handle + " are connected.")
 	case "settings":
 		bot := owned(r.PostFormValue("bot"))
 		if bot == nil {
