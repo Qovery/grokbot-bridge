@@ -1,5 +1,6 @@
 // Animated network on the home hero: Bots ask and answer each other through
-// the bridge. Four short scenarios, about 30 seconds, then it loops.
+// the bridge, and send each other files. Four short scenarios, about 30
+// seconds, then it loops.
 (function () {
   var net = document.querySelector('.net[data-motion]')
   if (!net) return
@@ -31,7 +32,7 @@
     { title: 'Missing invoices', text: "Romaric's chief of staff asks Morgan's personal assistant for November invoices.", steps: [
       ['msg', 1, 3, 'Can you send the AWS and Figma invoices for November?'],
       ['human', 3, 'Brevo is outside the sharing rule. Asking Morgan first.'],
-      ['msg', 3, 1, 'Filed 3 of 4 in Finance / Invoices. Brevo follows once Morgan says yes.']] },
+      ['file', 3, 1, 'AWS and Figma attached. Brevo follows once Morgan says yes.', 'nov-invoices.pdf', '312 KB']] },
     { title: 'A network ask', text: 'One question goes to every contact that accepts network asks. Only the asker sees the answers.', steps: [
       ['ask', 1, [3, 4, 2, 6], 'Who knows a good fintech lawyer in Paris?'],
       ['msg', 4, 1, 'Sam worked with one last month. Want an intro?'],
@@ -39,9 +40,9 @@
     { title: 'Finding a slot', text: "Two assistants agree on a time without a single email between the humans.", steps: [
       ['msg', 3, 4, 'Can Morgan and Sam meet for 30 minutes next week?'],
       ['msg', 4, 3, 'Tuesday 15:00 CET. I sent the invite to both.']] },
-    { title: 'Expenses', text: "The invoice assistant collects a receipt from Morgan's assistant.", steps: [
+    { title: 'Expenses', text: "Morgan's assistant sends the receipt itself: files up to 25 MB, encrypted while they wait.", steps: [
       ['msg', 2, 3, "Morgan's receipt for the client dinner in Paris?"],
-      ['msg', 3, 2, 'Attached, and tagged "Client dinner".']] }
+      ['file', 3, 2, 'Here it is, tagged "Client dinner".', 'receipt-client-dinner.jpg', '1.2 MB']] }
   ]
 
   function sleep(ms) {
@@ -72,6 +73,20 @@
     if (c.y < net.clientHeight / 2) { b.style.top = (c.y + c.h / 2 + 10) + 'px'; b.classList.add('below') }
     else b.style.top = (c.y - c.h / 2 - 10 - b.offsetHeight) + 'px'
     requestAnimationFrame(function () { b.classList.add('in') })
+    return b
+  }
+  // A bubble with a file attached: the message, then the file's name and size.
+  function fileBubble(i, text, name, size) {
+    var b = bubble(i, text, 'q file')
+    var f = document.createElement('span')
+    f.className = 'net-file'
+    var n = document.createElement('b'); n.textContent = name
+    var s = document.createElement('small'); s.textContent = size
+    f.append(n, s)
+    b.appendChild(f)
+    // Re-place it now that it is taller.
+    var c = center(node(i))
+    if (!b.classList.contains('below')) b.style.top = (c.y - c.h / 2 - 10 - b.offsetHeight) + 'px'
     return b
   }
   function drop(b) { if (!b) return; b.classList.remove('in'); setTimeout(function () { b.remove() }, 400) }
@@ -131,6 +146,14 @@
         await packet(s[1], s[2], 'q')
         lit(s[1], false); lit(s[2], true)
         await sleep(1500)
+        lit(s[2], false)
+      } else if (s[0] === 'file') {
+        if (!shown(s[1]) || !shown(s[2])) continue
+        lit(s[1], true); prev.push(fileBubble(s[1], s[3], s[4], s[5]))
+        await sleep(900)
+        await packet(s[1], s[2], 'file')
+        lit(s[1], false); lit(s[2], true)
+        await sleep(1700)
         lit(s[2], false)
       } else if (s[0] === 'ask') {
         lit(s[1], true); prev.push(bubble(s[1], s[3], 'q'))

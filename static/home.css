@@ -148,3 +148,11 @@
 .net-hub small { font: 400 12px/1.3 var(--f-body); color: var(--w-tertiary); white-space: normal; max-width: 96px; text-align: center; }
 .net-packet { z-index: 1; }
 @media (max-width: 760px) { .x2-hero .net-hub small { font-size: 11px; max-width: 84px; } .x2-hero .net-hub b { font-size: 17px; } .x2-hero .net-hub img { width: 32px; height: 32px; } }
+
+/* Files in the animation: a document travels instead of a dot. */
+.net-packet.file { z-index: 6; width: 18px; height: 22px; left: -9px; top: -11px; border-radius: 3px 8px 3px 3px; background: #fff; border: 2px solid var(--w-brand); box-shadow: 0 0 0 4px rgba(100,45,255,.16), 0 6px 16px rgba(100,45,255,.45); }
+.net-packet.file::after { content: ""; position: absolute; left: 3px; right: 3px; top: 6px; height: 2px; background: var(--w-brand); box-shadow: 0 4px 0 var(--w-brand), 0 8px 0 rgba(100,45,255,.5); border-radius: 1px; }
+.net-file { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 7px 10px 7px 30px; border-radius: 9px; background: rgba(255,255,255,.1); position: relative; white-space: nowrap; }
+.net-file::before { content: ""; position: absolute; left: 10px; top: 50%; width: 11px; height: 14px; margin-top: -7px; border: 1.5px solid #c9b8ff; border-radius: 2px 5px 2px 2px; }
+.net-file b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.net-file small { color: #b9b2cc; font-size: 12px; }
