@@ -65,6 +65,10 @@ func (a *App) routes() http.Handler {
 			h(w, r)
 		})
 	}
+	mux.HandleFunc("GET /preview/logos-drops", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", "noindex")
+		a.render(w, "variant_logos_drops.html", map[string]any{"Page": "logos-drops", "Title": "Two drops · Bridge for Grok Bot"})
+	})
 	mux.HandleFunc("GET /preview/logos-b", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Robots-Tag", "noindex")
 		a.render(w, "variant_logos_b.html", map[string]any{"Page": "logos-b", "Title": "Logo 2 shapes · Bridge for Grok Bot"})
