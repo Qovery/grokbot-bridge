@@ -627,3 +627,20 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
   .form-row > label { min-width: 0; }
   .form-row > .btn { width: 100%; }
 }
+
+/* Security page backgrounds in the logo's purple and yellow (preview: ?bg=a|b|c) */
+.bg-a .hl-visual { background:
+  radial-gradient(55% 65% at 12% 18%, rgba(100,45,255,.55), transparent 70%),
+  radial-gradient(50% 60% at 88% 88%, rgba(255,216,77,.8), transparent 70%),
+  radial-gradient(40% 50% at 85% 12%, rgba(155,122,255,.35), transparent 70%),
+  radial-gradient(35% 45% at 15% 90%, rgba(255,216,77,.35), transparent 70%), #f7f4ff; }
+.bg-b .hl-visual { background:
+  radial-gradient(50% 60% at 92% 96%, rgba(255,216,77,.95), rgba(255,216,77,.35) 40%, transparent 72%),
+  radial-gradient(60% 70% at 8% 0%, rgba(155,122,255,.7), transparent 70%),
+  linear-gradient(135deg, #2a006b, #4a12c9 55%, #642dff); }
+.bg-c .hl-visual { position: relative; overflow: hidden; isolation: isolate;
+  background: radial-gradient(rgba(100,45,255,.18) 1.2px, transparent 1.3px) 0 0 / 18px 18px, #f7f4ff; }
+.bg-c .hl-visual::before, .bg-c .hl-visual::after { content: ""; position: absolute; z-index: -1; filter: blur(2px); opacity: .9;
+  border-radius: 50% 50% 50% 50% / 42% 42% 58% 58%; }
+.bg-c .hl-visual::before { width: 46%; aspect-ratio: 1; left: -8%; bottom: -14%; background: #642dff; transform: rotate(-24deg); border-top-right-radius: 4%; }
+.bg-c .hl-visual::after { width: 34%; aspect-ratio: 1; right: -6%; top: -10%; background: #ffd84d; transform: rotate(160deg); border-top-right-radius: 4%; }

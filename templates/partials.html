@@ -31,7 +31,7 @@
   <link rel="stylesheet" href="/assets/bridge.css?v={{asset}}">
   <link rel="stylesheet" href="/assets/home.css?v={{asset}}">
 </head>
-<body>
+<body{{if .BG}} class="bg-{{.BG}}"{{end}}>
 {{end}}
 
 {{define "nav"}}<nav class="top light">
