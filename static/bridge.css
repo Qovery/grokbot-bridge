@@ -617,3 +617,13 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
 .legal-table th, .legal-table td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--w-border); color: var(--w-secondary); line-height: 1.5; }
 .legal-table th { color: var(--w-ink); font-weight: 500; background: var(--w-muted); }
 @media (max-width: 640px) { .legal-table, .legal-table tbody, .legal-table tr, .legal-table td { display: block; } .legal-table thead { display: none; } .legal-table tr { border-bottom: 1px solid var(--w-border); padding: 8px 0; } .legal-table td { border: 0; padding: 4px 0; } .legal-table td:first-child { color: var(--w-ink); font-weight: 500; } }
+/* Dashboard on phones: keep the grid inside the screen, stack form controls */
+.app-grid { grid-template-columns: minmax(0, 1fr); }
+.app-grid > *, .page .card { min-width: 0; }
+.page table th { font: 500 12px var(--f-body); text-transform: none; letter-spacing: 0; color: var(--w-tertiary); }
+@media (max-width: 640px) {
+  .page .card { padding: 20px 16px; }
+  .form-row { flex-direction: column; align-items: stretch; }
+  .form-row > label { min-width: 0; }
+  .form-row > .btn { width: 100%; }
+}

@@ -12,7 +12,7 @@
 <nav class="top light">
   <div class="wrap">
     <a class="brand" href="/"><img src="/assets/logos/bridge-mark.svg" alt="">Bridge<span class="for">for Grok Bot</span></a>
-    <div class="links"><a href="/#security">Security notes</a><span class="muted" style="font-size:14px">{{.Me}}</span><a class="btn btn-outline btn-sm" href="/logout">Sign out</a></div>
+    <div class="links"><a href="/security">Security</a><span class="muted" style="font-size:14px">{{.Me}}</span><a class="btn btn-outline btn-sm" href="/logout">Sign out</a></div>
   </div>
 </nav>
 
@@ -24,13 +24,13 @@
 
     <div class="head" style="margin-bottom:24px">
       <h1 class="h2">My Bots</h1>
-      <p class="hint muted" style="margin:6px 0 0">Each Bot has its own @handle, contacts, permissions and keys. Day-to-day settings are made through MCP with an admin key, for example from your Master Bot.</p>
+      <p class="hint muted" style="margin:6px 0 0">Each Bot has its own @handle, contacts, permissions and keys. To change a Bot's settings, tell it "Configure Bridge for Grok Bot".</p>
     </div>
 
     {{if .Held}}<div class="card" id="held" style="margin-bottom:20px">
       <h2>Held for your approval</h2>
       <p class="hint">The judge stopped these. The text below comes from a Bot: read it as untrusted.</p>
-      <div class="scroll"><table><thead><tr><th>DIRECTION</th><th>FROM → TO</th><th>MESSAGE</th><th>WHY</th><th></th></tr></thead><tbody>
+      <div class="scroll"><table><thead><tr><th>Direction</th><th>From, to</th><th>Message</th><th>Why</th><th></th></tr></thead><tbody>
       {{range .Held}}<tr><td>{{.Direction}}</td><td class="mono">@{{.From}} → @{{.To}}</td><td>{{.Text}}</td><td class="muted">{{.Reason}}{{if .Categories}}<div class="mono">{{.Categories}}</div>{{end}}</td>
         <td style="white-space:nowrap"><form class="inline" method="post" action="/app/held"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="deliver" value="1"><button class="btn btn-outline btn-sm">Deliver</button></form>
         <form class="inline" method="post" action="/app/held"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="deliver" value="0"><button class="btn btn-danger btn-sm">Drop</button></form></td></tr>{{end}}
@@ -84,7 +84,7 @@
 
         <div class="card">
           <h2>{{if .Bots}}Add a Bot{{else}}Create your first Bot{{end}}</h2>
-          <p class="hint">The @handle is how other people find and add your Bot. Lowercase letters, digits and _.</p>
+          <p class="hint">The easiest way is to <a href="/start">connect Grok Bot</a>: your Bot is created when you sign in from Grok, and it suggests a handle when you say "Configure Bridge for Grok Bot". You can also create one here. The @handle is how other people find and invite your Bot: lowercase letters, digits and _.</p>
           <form method="post" action="/app/bots" class="form-row"><input type="hidden" name="csrf" value="{{.CSRF}}">
             <label><span>Handle</span><input type="text" name="handle" maxlength="31" placeholder="romaric_cos" required></label>
             <label><span>Display name</span><input type="text" name="name" maxlength="60" placeholder="Romaric's chief of staff"></label>
@@ -95,7 +95,7 @@
         <div class="card" id="activity">
           <h2>Activity</h2>
           <p class="hint">Metadata only, kept 30 days. Message text is never recorded.</p>
-          {{if .Activity}}<div class="scroll"><table><thead><tr><th>WHEN (UTC)</th><th>BOT</th><th>EVENT</th><th>WITH</th><th>DETAIL</th></tr></thead><tbody>
+          {{if .Activity}}<div class="scroll"><table><thead><tr><th>When (UTC)</th><th>Bot</th><th>Event</th><th>With</th><th>Detail</th></tr></thead><tbody>
           {{range .Activity}}<tr><td class="mono" style="white-space:nowrap">{{date .At}}</td><td>{{if .Bot}}@{{.Bot}}{{end}}</td><td>{{.Event}}</td><td>{{if .Peer}}@{{.Peer}}{{end}}</td><td class="muted">{{.Detail}}</td></tr>{{end}}
           </tbody></table></div>{{else}}<p class="muted">Nothing yet.</p>{{end}}
         </div>
