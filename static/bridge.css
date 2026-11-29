@@ -404,7 +404,7 @@ form.inline { display: inline; margin: 0; }
 .ui-row span { color: var(--w-tertiary); }
 .ui-actions { display: flex; gap: 4px; flex: none; }
 .ui-btn { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #dad7df; font-weight: 500; color: var(--w-ink) !important; background: #fff; }
-.ui-btn.brand { background: var(--w-brand); border-color: var(--w-brand); color: #fff !important; }
+.ui-btn.primary { background: var(--w-brand); border-color: var(--w-brand); color: #fff !important; }
 .ui-btn.danger { color: var(--negative-11) !important; border-color: var(--negative-6); }
 .ui-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font: 500 12px var(--f-body); background: var(--w-tint); color: var(--w-brand); }
 .ui-badge.plain { background: var(--w-muted); color: var(--w-tertiary); }
@@ -598,3 +598,13 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
 .start-fallback summary { list-style: none; cursor: pointer; } .start-fallback summary::-webkit-details-marker { display: none; }
 .start-fallback summary h3::after { content: " +"; color: var(--w-tertiary); font-weight: 400; } .start-fallback[open] summary h3::after { content: " −"; }
 .start-fallback .copybox pre { font-size: 12.5px; line-height: 20px; }
+
+/* Security page mocks: body font for sub-headings, a real segmented control */
+.ui-head.sub b { font: 500 13px var(--f-body); color: var(--w-secondary); }
+.ui-actions { gap: 6px; }
+.ui-actions .ui-btn { justify-content: center; min-width: 76px; font: 500 13px var(--f-body); }
+.ui-choice { padding-top: 14px; padding-bottom: 14px; }
+.ui-seg.light { flex-wrap: wrap; background: var(--w-muted); border: 1px solid var(--w-border); }
+.ui-seg.light i { color: var(--w-tertiary) !important; font-size: 13px; }
+.ui-seg.light i.on { background: #fff; color: var(--w-ink) !important; box-shadow: var(--w-shadow-md); }
+@media (max-width: 640px) { .ui-choice .ui-seg.light { display: grid; grid-template-columns: 1fr; width: 100%; } .ui-seg.light i { padding: 8px 12px; } .ui-head.sub { padding-left: 14px; } }
