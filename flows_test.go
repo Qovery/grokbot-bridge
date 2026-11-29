@@ -252,10 +252,17 @@ func TestConnectWithSignIn(t *testing.T) {
 	}
 
 	// A request without the session's CSRF token is refused.
+	// Reserved and invalid handles are refused on the page, which keeps the request.
+	for _, h := range []string{"new_abc123", "no spaces"} {
+		rec := form("/oauth/authorize", url.Values{"req": {reqTok}, "csrf": {"csrf123"}, "bot": {"new"}, "handle": {h}, "decision": {"allow"}}, cookie)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "oauth-problem") || rec.Header().Get("location") != "" {
+			t.Fatalf("handle %q: %d %s", h, rec.Code, rec.Header().Get("location"))
+		}
+	}
 	if rec := form("/oauth/authorize", url.Values{"req": {reqTok}, "csrf": {"nope"}, "bot": {"new"}, "handle": {"romaric_cos"}, "decision": {"allow"}}, cookie); rec.Code != 400 {
 		t.Fatal("approved without the CSRF token")
 	}
-	rec = form("/oauth/authorize", url.Values{"req": {reqTok}, "csrf": {"csrf123"}, "bot": {"new"}, "handle": {"romaric_cos"}, "name": {"Romaric's chief of staff"}, "decision": {"allow"}}, cookie)
+	rec = form("/oauth/authorize", url.Values{"req": {reqTok}, "csrf": {"csrf123"}, "bot": {"new"}, "handle": {"@Romaric_COS"}, "decision": {"allow"}}, cookie)
 	loc, _ := url.Parse(rec.Header().Get("location"))
 	if rec.Code != 302 || loc == nil || loc.Host != "grok.example" || loc.Query().Get("state") != "xyz" || loc.Query().Get("code") == "" {
 		t.Fatalf("approve: %d %s", rec.Code, rec.Header().Get("location"))
@@ -283,7 +290,7 @@ func TestConnectWithSignIn(t *testing.T) {
 	}
 
 	who, isErr, _ := mcpCall(t, h, "/mcp", access, "whoami", nil)
-	if isErr || !strings.HasPrefix(who["handle"].(string), "@"+TempHandlePrefix) {
+	if isErr || who["handle"] != "@romaric_cos" {
 		t.Fatalf("whoami with the token: %v", who)
 	}
 

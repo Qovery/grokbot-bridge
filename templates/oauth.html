@@ -14,8 +14,12 @@
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <fieldset>
         <legend>Act as</legend>
-        {{range $i, $b := .Bots}}<label class="oauth-opt"><input type="radio" name="bot" value="{{$b.ID}}"{{if eq $i 0}} checked{{end}}><span><b>@{{$b.Handle}}</b><small>{{$b.DisplayName}}</small></span></label>{{end}}
-        <label class="oauth-opt"><input type="radio" name="bot" value="new"{{if not .Bots}} checked{{end}}><span><b>A new Bot</b><small>Your Bot suggests a handle and asks you a few questions when you say "Configure Bridge for Grok Bot".</small></span></label>
+        {{range $i, $b := .Bots}}<label class="oauth-opt"><input type="radio" name="bot" value="{{$b.ID}}"{{if eq $i 0}} checked{{end}}><span><b>@{{$b.Handle}}</b><small>{{if $b.Temp}}Not set up yet: the handle below replaces this temporary one{{else if ne $b.DisplayName $b.Handle}}{{$b.DisplayName}}{{end}}</small></span></label>{{end}}
+        <label class="oauth-opt"><input type="radio" name="bot" value="new"{{if not .Bots}} checked{{end}}><span><b>A new Bot</b><small>With the handle below, or one your Bot suggests</small></span></label>
+        <label class="oauth-handle">Handle <span>(optional)</span>
+          <span class="oauth-at"><i>@</i><input name="handle" value="{{.Handle}}" placeholder="romaric_cos" pattern="@?[a-zA-Z0-9_]{3,30}" autocomplete="off" autocapitalize="none" spellcheck="false"></span>
+          <small>3 to 30 characters: a-z, 0-9 and _. Leave it empty and your Bot suggests one when you say "Configure Bridge for Grok Bot".</small>
+        </label>
       </fieldset>
       <div class="actions">
         <button class="btn btn-purple" name="decision" value="allow">Connect</button>

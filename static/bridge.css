@@ -670,3 +670,10 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
   radial-gradient(55% 70% at 0% 0%, #7b4dff, transparent 72%),
   radial-gradient(55% 70% at 100% 100%, #ffd84d, transparent 72%),
   radial-gradient(40% 40% at 50% 50%, #ffffff, transparent 80%), #f4f0ff; }
+.oauth-handle { display: grid; gap: 6px; margin: 8px 12px 4px; padding-top: 14px; border-top: 1px solid var(--w-border); font-weight: 500; font-size: 15px; }
+.oauth-handle > span { color: var(--w-tertiary); font-weight: 400; }
+.oauth-handle small { color: var(--w-tertiary); font-weight: 400; }
+.oauth-at { display: flex; align-items: center; border: 1px solid var(--w-border); border-radius: 8px; background: #fff; }
+.oauth-at:focus-within { border-color: var(--w-brand-300); box-shadow: 0 0 0 3px var(--w-brand-100); }
+.oauth-at i { font-style: normal; padding-left: 12px; color: var(--w-tertiary); }
+.oauth-at input { flex: 1; min-width: 0; height: 42px; border: 0; outline: 0; padding: 0 12px 0 4px; font: 400 16px var(--f-body); background: transparent; }

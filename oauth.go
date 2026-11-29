@@ -274,11 +274,10 @@ func (a *App) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	bots, _ := a.store.ListBots(ctx, s.Email)
 	d := a.pageData(r, "oauth", "Connect · Bridge for Grok Bot")
 	d["Client"] = c.Name
 	d["Email"] = s.Email
-	d["Bots"] = bots
+	d["Bots"] = a.botChoices(ctx, s.Email)
 	d["Req"] = sign(a.auth.Secret, "oauth-req", oauthRequest{Client: q.Get("client_id"), Redirect: redirect, Challenge: q.Get("code_challenge"),
 		State: q.Get("state"), Email: s.Email, Exp: time.Now().Add(15 * time.Minute).Unix()})
 	d["CSRF"] = s.CSRF
@@ -311,20 +310,47 @@ func (a *App) approve(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	var bot *Bot
+	// problem re-renders the page with a message, keeping the request.
+	problem := func(msg string) {
+		d := a.pageData(r, "oauth", "Connect · Bridge for Grok Bot")
+		if c, _ := a.bridge.client(ctx, req.Client); c != nil {
+			d["Client"] = c.Name
+		}
+		d["Email"], d["Req"], d["CSRF"], d["Problem"], d["Handle"] = s.Email, r.PostFormValue("req"), s.CSRF, msg, r.PostFormValue("handle")
+		d["Bots"] = a.botChoices(ctx, s.Email)
+		w.Header().Set("content-security-policy", consentCSP(req.Redirect))
+		a.render(w, "oauth.html", d)
+	}
+	handle := NormHandle(r.PostFormValue("handle"))
+	if handle != "" {
+		if err := ValidHandle(handle); err != nil {
+			problem(err.Error())
+			return
+		}
+		if strings.HasPrefix(handle, TempHandlePrefix) {
+			problem("Handles starting with new_ are reserved. Choose another one.")
+			return
+		}
+	}
 	if id := r.PostFormValue("bot"); id != "" && id != "new" {
 		bot, _ = a.store.OwnedBot(ctx, s.Email, id)
+		// A Bot still on its temporary handle takes the handle typed here.
+		if bot != nil && handle != "" && a.store.HandleTemp(ctx, bot.ID) {
+			if err := a.store.RenameBot(ctx, bot.ID, handle); err != nil {
+				problem(err.Error())
+				return
+			}
+			bot, _ = a.store.BotByID(ctx, bot.ID)
+		}
 	} else {
 		var err error
-		if bot, err = a.store.CreateTempBot(ctx, s.Email); err != nil {
-			d := a.pageData(r, "oauth", "Connect · Bridge for Grok Bot")
-			c, _ := a.bridge.client(ctx, req.Client)
-			if c != nil {
-				d["Client"] = c.Name
-			}
-			d["Email"], d["Req"], d["CSRF"], d["Problem"] = s.Email, r.PostFormValue("req"), s.CSRF, err.Error()
-			d["Bots"], _ = a.store.ListBots(ctx, s.Email)
-			w.Header().Set("content-security-policy", consentCSP(req.Redirect))
-			a.render(w, "oauth.html", d)
+		if handle != "" {
+			bot, err = a.store.CreateBot(ctx, s.Email, handle, "")
+		} else {
+			bot, err = a.store.CreateTempBot(ctx, s.Email)
+		}
+		if err != nil {
+			problem(err.Error())
 			return
 		}
 		a.store.Log(ctx, s.Email, bot.Handle, "", "bot_created", "connecting an app")
@@ -411,4 +437,20 @@ func (a *App) token(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail("unsupported_grant_type", "use authorization_code or refresh_token")
 	}
+}
+
+type botChoice struct {
+	ID, Handle, DisplayName string
+	Temp                    bool
+}
+
+// botChoices lists a person's Bots for the consent page, marking those still
+// on a temporary handle.
+func (a *App) botChoices(ctx context.Context, owner string) []botChoice {
+	bots, _ := a.store.ListBots(ctx, owner)
+	out := make([]botChoice, 0, len(bots))
+	for _, b := range bots {
+		out = append(out, botChoice{ID: b.ID, Handle: b.Handle, DisplayName: b.DisplayName, Temp: a.store.HandleTemp(ctx, b.ID)})
+	}
+	return out
 }
