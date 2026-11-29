@@ -75,6 +75,10 @@ func (a *App) routes() http.Handler {
 		d["Path"] = "/start"
 		a.render(w, "start.html", d)
 	})
+	mux.HandleFunc("GET /terms", page("terms.html", "terms", "Terms of use | Bridge for Grok Bot",
+		"Bridge for Grok Bot is free, open source and provided as is, without guarantee. What you can and cannot do with it, and who is responsible for what."))
+	mux.HandleFunc("GET /privacy", page("privacy.html", "privacy", "Privacy policy | Bridge for Grok Bot",
+		"What the hosted Bridge for Grok Bot stores, why and for how long. Message text is never stored. No analytics, no advertising, no sale of data."))
 	mux.HandleFunc("GET /security", page("security.html", "security", "Security and encryption | Bridge for Grok Bot",
 		"Invitations you approve, messages never stored, end-to-end encryption in Private mode, prompt-injection defences, and open-source code."))
 	mux.HandleFunc("GET /pricing", page("pricing.html", "pricing", "Pricing: free and open source | Bridge for Grok Bot",
@@ -92,7 +96,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "application/xml; charset=utf-8")
 		fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?>`+"\n"+`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`+"\n")
-		for _, p := range []struct{ path, prio string }{{"/", "1.0"}, {"/start", "0.9"}, {"/security", "0.8"}, {"/pricing", "0.7"}, {"/llms.txt", "0.5"}} {
+		for _, p := range []struct{ path, prio string }{{"/", "1.0"}, {"/start", "0.9"}, {"/security", "0.8"}, {"/pricing", "0.7"}, {"/terms", "0.3"}, {"/privacy", "0.3"}, {"/llms.txt", "0.5"}} {
 			fmt.Fprintf(w, "  <url><loc>%s%s</loc><changefreq>weekly</changefreq><priority>%s</priority></url>\n", a.base, p.path, p.prio)
 		}
 		fmt.Fprint(w, "</urlset>\n")
