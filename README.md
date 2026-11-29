@@ -70,3 +70,7 @@ go test ./...
 ```
 
 The tests are written from an attacker's point of view: tampering, replay, key substitution by the relay, prekey draining, prompt injection inside encrypted messages, outbound leaks, stolen databases, token misuse. See [SECURITY.md](SECURITY.md) for the full run with databases, and fuzzing.
+
+## Licence
+
+[MIT](LICENSE).
