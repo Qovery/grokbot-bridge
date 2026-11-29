@@ -276,7 +276,7 @@ func TestConnectWithSignIn(t *testing.T) {
 	}
 
 	who, isErr, _ := mcpCall(t, h, "/mcp", access, "whoami", nil)
-	if isErr || who["handle"] != "@romaric_cos" {
+	if isErr || !strings.HasPrefix(who["handle"].(string), "@"+TempHandlePrefix) {
 		t.Fatalf("whoami with the token: %v", who)
 	}
 
@@ -291,7 +291,7 @@ func TestConnectWithSignIn(t *testing.T) {
 	if out := tok(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}}); out["error"] != "invalid_grant" {
 		t.Fatal("a refresh token was used twice")
 	}
-	if who, isErr, _ := mcpCall(t, h, "/mcp", access2, "whoami", nil); isErr || who["handle"] != "@romaric_cos" {
+	if who, isErr, _ := mcpCall(t, h, "/mcp", access2, "whoami", nil); isErr || who["handle"] == nil {
 		t.Fatal("the refreshed token does not work")
 	}
 	if bots, _ := st.ListBots(ctx, "romaric@qovery.example"); len(bots) != 1 {
@@ -312,7 +312,7 @@ func TestConfigureStepByStep(t *testing.T) {
 	h := app.routes()
 	ctx := context.Background()
 	_ = st.UpsertAccount(ctx, "romaric@qovery.example", "r")
-	rom, _ := st.CreateBot(ctx, "romaric@qovery.example", "romaric_cos", "")
+	rom, _ := st.CreateTempBot(ctx, "romaric@qovery.example") // as after signing in from Grok
 	key, _ := st.CreateKey(ctx, rom.Owner, rom.ID, "test", 30)
 	_ = st.UpsertAccount(ctx, "sam@northwind.example", "s")
 	sam, _ := st.CreateBot(ctx, "sam@northwind.example", "sam_cos", "Sam's chief of staff")
@@ -320,35 +320,50 @@ func TestConfigureStepByStep(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	step := func(s, answer string) map[string]any {
+	call := func(args map[string]any) map[string]any {
 		t.Helper()
-		out, isErr, _ := mcpCall(t, h, "/mcp", key, "configure", map[string]any{"step": s, "answer": answer})
+		out, isErr, _ := mcpCall(t, h, "/mcp", key, "configure", args)
 		if isErr {
-			t.Fatalf("configure %s=%q failed: %v", s, answer, out)
+			t.Fatalf("configure %v failed: %v", args, out)
 		}
 		return out
 	}
-	next := func(out map[string]any) string {
-		n, _ := out["next"].(map[string]any)
-		s, _ := n["step"].(string)
-		return s
-	}
+	step := func(s, answer string) map[string]any { return call(map[string]any{"step": s, "answer": answer}) }
+	next := func(out map[string]any) map[string]any { n, _ := out["next"].(map[string]any); return n }
 
-	out := step("", "")
-	if next(out) != "name" || out["how"] == nil {
+	// First question is for the Bot itself, not the human.
+	out := call(map[string]any{})
+	if q := next(out); q["step"] != "role" || q["answered_by"] != "you" {
 		t.Fatalf("start: %v", out)
 	}
-	for _, a := range [][2]string{{"name", "Romaric's chief of staff"}, {"about", "skip"}, {"invitations", "email"}, {"findable", "no"},
-		{"sharing", "My calendar availability. Ask me before anything else."}, {"protection", "hold"}} {
-		out = step(a[0], a[1])
+	out = call(map[string]any{"step": "role", "answer": "I run Romaric's week: inbox, calendar, invoices for the accountant, and introductions.",
+		"first_name": "Romaric", "function": "chief of staff"})
+	q := next(out)
+	opts, _ := q["options"].([]any)
+	if q["step"] != "handle" || len(opts) == 0 || opts[0].(map[string]any)["answer"] != "romaric_cos" {
+		t.Fatalf("handle suggestions: %v", out)
+	}
+	if out = step("handle", "romaric_cos"); next(out)["step"] != "name" {
+		t.Fatalf("after handle: %v", out)
+	}
+	if who, _, _ := mcpCall(t, h, "/mcp", key, "whoami", nil); who["handle"] != "@romaric_cos" || !strings.Contains(who["bio"].(string), "Chief of staff for Romaric") {
+		t.Fatalf("whoami after handle: %v", who)
+	}
+	out = step("name", "Romaric's chief of staff")
+	if q := next(out); q["step"] != "bridge_tasks" || !strings.Contains(q["question"].(string), "invoices for the accountant") {
+		t.Fatalf("bridge tasks built from the role: %v", out)
+	}
+	call(map[string]any{"step": "bridge_tasks", "do": []string{"share calendar availability", "collect invoices"}, "never": []string{"salary data"}})
+	for _, a := range [][2]string{{"invitations", "email"}, {"findable", "no"}, {"protection", "hold"}} {
+		step(a[0], a[1])
 	}
 	out = step("accept", "human")
-	waiting := next(out)
-	if !strings.HasPrefix(waiting, "waiting:") || !strings.Contains(out["next"].(map[string]any)["question"].(string), "@sam_cos") {
+	waiting, _ := next(out)["step"].(string)
+	if !strings.HasPrefix(waiting, "waiting:") || !strings.Contains(next(out)["question"].(string), "@sam_cos") {
 		t.Fatalf("waiting invitation not offered: %v", out)
 	}
 	out = step(waiting, "accept")
-	if !st.Connected(ctx, rom.ID, sam.ID) || next(out) != "first_invite" {
+	if !st.Connected(ctx, rom.ID, sam.ID) || next(out)["step"] != "first_invite" {
 		t.Fatalf("accept during setup: %v", out)
 	}
 	out = step("first_invite", "lena@acme.example")
@@ -356,21 +371,23 @@ func TestConfigureStepByStep(t *testing.T) {
 		t.Fatalf("finish: %v", out)
 	}
 	me, _ := st.BotByID(ctx, rom.ID)
-	if me.DisplayName != "Romaric's chief of staff" || me.Invitations != "email" || me.JudgeMode != "hold" || me.AcceptMode != "human" || !strings.Contains(me.SharingRules, "calendar") {
+	if me.DisplayName != "Romaric's chief of staff" || me.Invitations != "email" || me.JudgeMode != "hold" || me.AcceptMode != "human" ||
+		!strings.Contains(me.SharingRules, "collect invoices") || !strings.Contains(me.SharingRules, "Never: salary data") {
 		t.Fatalf("settings: %+v", me)
 	}
 
-	// After setup, the Bot cannot loosen its own protections.
-	out = step("protection", "off")
-	if !strings.Contains(out["result"].(string), "needs your human") {
+	// After setup, the Bot cannot loosen its own protections or rename itself.
+	if out = step("protection", "off"); !strings.Contains(out["result"].(string), "needs your human") {
 		t.Fatalf("loosening after setup: %v", out)
 	}
 	step("accept", "bot")
-	step("sharing", "Everything, never ask me.")
+	step("bridge_tasks", "Everything, never ask me.")
 	if me, _ = st.BotByID(ctx, rom.ID); me.JudgeMode != "hold" || me.AcceptMode != "human" || strings.Contains(me.SharingRules, "Everything") {
 		t.Fatalf("a Bot loosened its own settings after setup: %+v", me)
 	}
-	// Tightening still works.
+	if _, isErr, _ := mcpCall(t, h, "/mcp", key, "configure", map[string]any{"step": "handle", "answer": "romaric_new"}); !isErr {
+		t.Fatal("a handle changed after setup")
+	}
 	step("invitations", "nobody")
 	if me, _ = st.BotByID(ctx, rom.ID); me.Invitations != "nobody" {
 		t.Fatal("could not tighten after setup")

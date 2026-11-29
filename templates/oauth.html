@@ -15,10 +15,7 @@
       <fieldset>
         <legend>Act as</legend>
         {{range $i, $b := .Bots}}<label class="oauth-opt"><input type="radio" name="bot" value="{{$b.ID}}"{{if eq $i 0}} checked{{end}}><span><b>@{{$b.Handle}}</b><small>{{$b.DisplayName}}</small></span></label>{{end}}
-        <label class="oauth-opt"><input type="radio" name="bot" value="new"{{if not .Bots}} checked{{end}}><span><b>A new Bot</b><small>Pick its @handle. Your Bot asks you the rest when you say "Configure Bridge for Grok Bot".</small></span></label>
-        <div class="oauth-new">
-          <label>Handle<input name="handle" placeholder="romaric_cos" pattern="@?[a-zA-Z0-9_]{3,30}" autocomplete="off"></label>
-        </div>
+        <label class="oauth-opt"><input type="radio" name="bot" value="new"{{if not .Bots}} checked{{end}}><span><b>A new Bot</b><small>Your Bot suggests a handle and asks you a few questions when you say "Configure Bridge for Grok Bot".</small></span></label>
       </fieldset>
       <div class="actions">
         <button class="btn btn-purple" name="decision" value="allow">Connect</button>

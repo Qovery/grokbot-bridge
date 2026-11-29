@@ -285,7 +285,7 @@ func (a *App) approve(w http.ResponseWriter, r *http.Request) {
 		bot, _ = a.store.OwnedBot(ctx, s.Email, id)
 	} else {
 		var err error
-		if bot, err = a.store.CreateBot(ctx, s.Email, r.PostFormValue("handle"), r.PostFormValue("name")); err != nil {
+		if bot, err = a.store.CreateTempBot(ctx, s.Email); err != nil {
 			d := a.pageData(r, "oauth", "Connect · Bridge for Grok Bot")
 			c, _ := a.bridge.client(ctx, req.Client)
 			if c != nil {

@@ -132,6 +132,11 @@ CREATE TABLE IF NOT EXISTS pending_invites (
 );
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email_alerts BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE bots ADD COLUMN IF NOT EXISTS setup_closed BOOLEAN NOT NULL DEFAULT false;
+-- What the Bot says it does for its human, from configure. Private: never
+-- shown to contacts, only used to suggest a handle and bridge tasks.
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT '';
+-- A Bot created by signing in gets a temporary handle until configure.
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS handle_temp BOOLEAN NOT NULL DEFAULT false;
 `
 
 type Store struct {
@@ -200,6 +205,57 @@ func (s *Store) SetupOpen(ctx context.Context, bot string) bool {
 	var open bool
 	err := s.db.QueryRow(ctx, `SELECT NOT setup_closed AND created_at > now() - interval '24 hours' FROM bots WHERE id = $1`, bot).Scan(&open)
 	return err == nil && open
+}
+
+// CreateTempBot creates a Bot with a temporary handle, chosen later in configure.
+func (s *Store) CreateTempBot(ctx context.Context, owner string) (*Bot, error) {
+	for i := 0; i < 5; i++ {
+		b, err := s.CreateBot(ctx, owner, TempHandlePrefix+newID("")[:6], "")
+		if err == nil {
+			_, err = s.db.Exec(ctx, `UPDATE bots SET handle_temp = true WHERE id = $1`, b.ID)
+			return b, err
+		}
+		if !strings.Contains(err.Error(), "taken") {
+			return nil, err
+		}
+	}
+	return nil, errors.New("could not create the Bot; try again")
+}
+
+const TempHandlePrefix = "new_"
+
+func (s *Store) HandleTemp(ctx context.Context, bot string) bool {
+	var t bool
+	_ = s.db.QueryRow(ctx, `SELECT handle_temp FROM bots WHERE id = $1`, bot).Scan(&t)
+	return t
+}
+
+// RenameBot changes a Bot's handle. Links, keys and messages use the Bot's
+// ID, so nothing else moves; configure only offers it during setup.
+func (s *Store) RenameBot(ctx context.Context, bot, handle string) error {
+	handle = NormHandle(handle)
+	if err := ValidHandle(handle); err != nil {
+		return err
+	}
+	if strings.HasPrefix(handle, TempHandlePrefix) {
+		return errors.New("handles starting with new_ are reserved; choose another")
+	}
+	_, err := s.db.Exec(ctx, `UPDATE bots SET handle = $2, handle_temp = false WHERE id = $1`, bot, handle)
+	if err != nil && strings.Contains(err.Error(), "duplicate key") {
+		return errors.New("that handle is taken")
+	}
+	return err
+}
+
+func (s *Store) Role(ctx context.Context, bot string) string {
+	var r string
+	_ = s.db.QueryRow(ctx, `SELECT role FROM bots WHERE id = $1`, bot).Scan(&r)
+	return r
+}
+
+func (s *Store) SetRole(ctx context.Context, bot, role string) error {
+	_, err := s.db.Exec(ctx, `UPDATE bots SET role = $2 WHERE id = $1`, bot, role)
+	return err
 }
 
 func (s *Store) CloseSetup(ctx context.Context, bot string) error {

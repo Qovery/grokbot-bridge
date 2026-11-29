@@ -144,3 +144,7 @@
 .vb-arc { display: none; } .vb-packet { left: 30%; top: 66%; }
 
 .vb-story { background: #fff; }
+/* Hub label: body font, wraps inside the circle; packets pass behind the hub */
+.net-hub small { font: 400 12px/1.3 var(--f-body); color: var(--w-tertiary); white-space: normal; max-width: 96px; text-align: center; }
+.net-packet { z-index: 1; }
+@media (max-width: 760px) { .x2-hero .net-hub small { font-size: 11px; max-width: 84px; } .x2-hero .net-hub b { font-size: 17px; } .x2-hero .net-hub img { width: 32px; height: 32px; } }
