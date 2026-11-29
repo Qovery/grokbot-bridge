@@ -284,3 +284,7 @@
 .lg2 .wm { font: 400 28px var(--f-head); letter-spacing: -.01em; }
 .lg2 .wm4 { font: 400 34px var(--f-head); letter-spacing: -.01em; } .lg2 .tit { position: relative; display: inline-block; } .lg2 .tit .dot { position: absolute; left: 50%; top: -12px; transform: translateX(-50%); } .lg2 .tit .dot svg { width: 26px; height: 26px; display: block; }
 .lg2-notes { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 18px 0 0; font-size: 14.5px; } .lg2-notes dt { font-weight: 600; } .lg2-notes dd { margin: 0; color: var(--w-secondary); }
+/* B2: lines stay on phones (drawn by netmotion.js from each Bot to the bridge) */
+@media (max-width: 760px) { .x2-hero .net-lines { display: block; } .x2-hero .net-node { animation: none; } }
+@media (min-width: 761px) { .x2-hero .net-node { animation: none; } }
+.lg2 .k > * { fill: var(--k); } .lg2 .a > * { fill: var(--a); } .lg2 .gap > * { stroke: var(--bg); stroke-width: 3; paint-order: stroke; }

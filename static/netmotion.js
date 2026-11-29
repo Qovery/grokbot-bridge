@@ -8,6 +8,23 @@
   var hub = net.querySelector('.net-hub')
   var paths = net.querySelectorAll('.net-lines path')
   var visible = true
+
+  // Draw each line from where the Bot actually sits to the bridge, so every
+  // Bot is connected whatever the screen size.
+  function wire() {
+    var b = net.getBoundingClientRect(), h = center(hub)
+    var hx = h.x / b.width * 100, hy = h.y / b.height * 100
+    paths.forEach(function (path, k) {
+      var n = node(k + 1)
+      if (!n || n.offsetParent === null) { path.style.display = 'none'; return }
+      path.style.display = ''
+      var c = center(n), x = c.x / b.width * 100, y = c.y / b.height * 100
+      path.setAttribute('d', 'M' + x + ' ' + y + ' C ' + (x + (hx - x) * .55) + ' ' + y + ', ' + (hx - (hx - x) * .15) + ' ' + hy + ', ' + hx + ' ' + hy)
+    })
+  }
+  wire()
+  window.addEventListener('resize', wire)
+  if (document.fonts) document.fonts.ready.then(wire)
   new IntersectionObserver(function (e) { visible = e[0].isIntersecting }).observe(net)
 
   var SCENES = [
