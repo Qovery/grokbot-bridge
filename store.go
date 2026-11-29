@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS pending_invites (
   PRIMARY KEY (email_hash, from_bot)
 );
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email_alerts BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS setup_closed BOOLEAN NOT NULL DEFAULT false;
 `
 
 type Store struct {
@@ -190,6 +191,20 @@ func (s *Store) ClaimPending(ctx context.Context, email string) ([]PendingInvite
 		}
 	}
 	return out, rows.Err()
+}
+
+// SetupOpen reports whether a Bot is still in its setup window: the first 24
+// hours, until its human finishes configure. Only then can the Bot loosen its
+// own protections; afterwards that takes the website or an admin key.
+func (s *Store) SetupOpen(ctx context.Context, bot string) bool {
+	var open bool
+	err := s.db.QueryRow(ctx, `SELECT NOT setup_closed AND created_at > now() - interval '24 hours' FROM bots WHERE id = $1`, bot).Scan(&open)
+	return err == nil && open
+}
+
+func (s *Store) CloseSetup(ctx context.Context, bot string) error {
+	_, err := s.db.Exec(ctx, `UPDATE bots SET setup_closed = true WHERE id = $1`, bot)
+	return err
 }
 
 // EmailAlerts reports whether an account wants invitation emails.

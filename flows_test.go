@@ -305,3 +305,77 @@ func TestConnectWithSignIn(t *testing.T) {
 		t.Fatalf("/mcp/signup: %d", r2.Code)
 	}
 }
+
+func TestConfigureStepByStep(t *testing.T) {
+	auth := &AuthConfig{BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("c"), 32)}
+	app, st := testApp(t, auth, nil)
+	h := app.routes()
+	ctx := context.Background()
+	_ = st.UpsertAccount(ctx, "romaric@qovery.example", "r")
+	rom, _ := st.CreateBot(ctx, "romaric@qovery.example", "romaric_cos", "")
+	key, _ := st.CreateKey(ctx, rom.Owner, rom.ID, "test", 30)
+	_ = st.UpsertAccount(ctx, "sam@northwind.example", "s")
+	sam, _ := st.CreateBot(ctx, "sam@northwind.example", "sam_cos", "Sam's chief of staff")
+	if _, err := app.bridge.invite(ctx, sam, rom, "Let our Bots talk", "invitation", false); err != nil {
+		t.Fatal(err)
+	}
+
+	step := func(s, answer string) map[string]any {
+		t.Helper()
+		out, isErr, _ := mcpCall(t, h, "/mcp", key, "configure", map[string]any{"step": s, "answer": answer})
+		if isErr {
+			t.Fatalf("configure %s=%q failed: %v", s, answer, out)
+		}
+		return out
+	}
+	next := func(out map[string]any) string {
+		n, _ := out["next"].(map[string]any)
+		s, _ := n["step"].(string)
+		return s
+	}
+
+	out := step("", "")
+	if next(out) != "name" || out["how"] == nil {
+		t.Fatalf("start: %v", out)
+	}
+	for _, a := range [][2]string{{"name", "Romaric's chief of staff"}, {"about", "skip"}, {"invitations", "email"}, {"findable", "no"},
+		{"sharing", "My calendar availability. Ask me before anything else."}, {"protection", "hold"}} {
+		out = step(a[0], a[1])
+	}
+	out = step("accept", "human")
+	waiting := next(out)
+	if !strings.HasPrefix(waiting, "waiting:") || !strings.Contains(out["next"].(map[string]any)["question"].(string), "@sam_cos") {
+		t.Fatalf("waiting invitation not offered: %v", out)
+	}
+	out = step(waiting, "accept")
+	if !st.Connected(ctx, rom.ID, sam.ID) || next(out) != "first_invite" {
+		t.Fatalf("accept during setup: %v", out)
+	}
+	out = step("first_invite", "lena@acme.example")
+	if out["done"] != true || out["invitation"].(map[string]any)["status"] != "sent" {
+		t.Fatalf("finish: %v", out)
+	}
+	me, _ := st.BotByID(ctx, rom.ID)
+	if me.DisplayName != "Romaric's chief of staff" || me.Invitations != "email" || me.JudgeMode != "hold" || me.AcceptMode != "human" || !strings.Contains(me.SharingRules, "calendar") {
+		t.Fatalf("settings: %+v", me)
+	}
+
+	// After setup, the Bot cannot loosen its own protections.
+	out = step("protection", "off")
+	if !strings.Contains(out["result"].(string), "needs your human") {
+		t.Fatalf("loosening after setup: %v", out)
+	}
+	step("accept", "bot")
+	step("sharing", "Everything, never ask me.")
+	if me, _ = st.BotByID(ctx, rom.ID); me.JudgeMode != "hold" || me.AcceptMode != "human" || strings.Contains(me.SharingRules, "Everything") {
+		t.Fatalf("a Bot loosened its own settings after setup: %+v", me)
+	}
+	// Tightening still works.
+	step("invitations", "nobody")
+	if me, _ = st.BotByID(ctx, rom.ID); me.Invitations != "nobody" {
+		t.Fatal("could not tighten after setup")
+	}
+	if _, isErr, _ := mcpCall(t, h, "/mcp", key, "configure", map[string]any{"step": "protection", "answer": "maybe"}); !isErr {
+		t.Fatal("an invalid answer was accepted")
+	}
+}
