@@ -142,6 +142,14 @@ func (b *Bridge) ServeRelay(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 401, map[string]string{"error": "unknown Bot"})
 		return
 	}
+	switch st := b.store.AccountStatus(r.Context(), me.Owner); {
+	case st == StatusDisabled:
+		writeJSON(w, 403, map[string]string{"error": "this account has been disabled by the bridge admins"})
+		return
+	case st == StatusBlocked && (strings.HasSuffix(r.URL.Path, "/send") || strings.HasSuffix(r.URL.Path, "/ask")):
+		writeJSON(w, 403, map[string]string{"error": "this account is blocked from sending by the bridge admins"})
+		return
+	}
 	var out any
 	switch strings.TrimPrefix(r.URL.Path, "/e2e/v1/") {
 	case "keys":
@@ -282,7 +290,7 @@ func (b *Bridge) relaySend(r *http.Request, me *Bot) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if peer.Paused {
+	if peer.Paused || b.store.AccountDisabled(ctx, peer.Owner) {
 		return nil, fmt.Errorf("@%s has paused its inbox", peer.Handle)
 	}
 	if !b.store.Private(ctx, peer.ID) {

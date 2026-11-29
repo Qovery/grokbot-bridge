@@ -1,0 +1,87 @@
+{{define "admin.html"}}{{template "appTop" .}}<main class="page">
+  <div class="wrap dash admin">
+    {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+    <h1 class="h2">Admin</h1>
+    <p class="hint admin-sub">Every account on this bridge. Metadata and counts only: message text is never stored.</p>
+
+    {{with .O}}
+    <section class="card">
+      <h2>Platform</h2>
+      <div class="msg-stats admin-stats">
+        <div><b>{{.Accounts}}</b><span>accounts, {{.New7}} new this week</span></div>
+        <div><b>{{.Active1}}</b><span>active today, {{.Active7}} this week</span></div>
+        <div><b>{{.Bots}}</b><span>Bots, {{.BotsConnected}} connected to an app</span></div>
+        <div><b>{{.Contacts}}</b><span>connections between Bots</span></div>
+      </div>
+      <div class="msg-stats admin-stats">
+        <div><b>{{.Sent1}}</b><span>messages today, {{.Sent7}} this week</span></div>
+        <div><b>{{.Sent30}}</b><span>messages in 30 days</span></div>
+        <div><b>{{.DeliveryRate}}%</b><span>delivered{{if .Expired30}}, {{.Expired30}} expired unread{{end}}</span></div>
+        <div><b>{{if .MedianDelivery}}{{mins .MedianDelivery}} min{{else}}None{{end}}</b><span>median time to delivery</span></div>
+      </div>
+      <div class="msg-stats admin-stats">
+        <div><b>{{$.Waiting}}</b><span>messages waiting in inboxes now</span></div>
+        <div><b>{{.PendingInvites}}</b><span>invitations waiting for someone to join</span></div>
+        <div><b>{{.OpenLinks}}</b><span>open invite links</span></div>
+        <div><b>{{.Blocked}} / {{.Disabled}}</b><span>accounts blocked / disabled</span></div>
+      </div>
+      <h3 class="admin-h3">Last 14 days</h3>
+      <div class="bars" role="img" aria-label="Messages and new accounts per day over the last 14 days">
+        {{$max := .MaxDay}}{{range .Days}}<div class="bar" title="{{.Day.Format "Mon 2 Jan"}}: {{.Messages}} messages, {{.Users}} new accounts">
+          {{if .Messages}}<span class="bar-n">{{.Messages}}</span>{{end}}
+          <span class="bar-fill" style="--h:{{pct .Messages $max}}"></span>
+          <span class="bar-day">{{.Day.Format "2"}}</span>
+          {{if .Users}}<span class="bar-new">+{{.Users}}</span>{{end}}
+        </div>{{end}}
+      </div>
+      <p class="small muted">Bars are messages sent per day; +N is new accounts that day.</p>
+    </section>
+    {{end}}
+
+    <section class="card" id="users">
+      <h2>Accounts</h2>
+      <form method="get" action="/admin#users" class="form-row admin-filter">
+        <label class="q-field"><span class="q-field__label">Email, handle or name</span><input name="q" value="{{.Q}}" placeholder="Search" autocomplete="off"></label>
+        <label class="q-field q-field--select"><span class="q-field__label">Status</span><select name="status">
+          <option value=""{{if eq .Status ""}} selected{{end}}>All</option>
+          <option value="active"{{if eq .Status "active"}} selected{{end}}>Active</option>
+          <option value="blocked"{{if eq .Status "blocked"}} selected{{end}}>Blocked</option>
+          <option value="disabled"{{if eq .Status "disabled"}} selected{{end}}>Disabled</option>
+        </select>{{template "chevron"}}</label>
+        <label class="q-field q-field--select"><span class="q-field__label">Sort by</span><select name="sort">
+          <option value="active"{{if eq .Sort "active"}} selected{{end}}>Last active</option>
+          <option value="messages"{{if eq .Sort "messages"}} selected{{end}}>Messages sent</option>
+          <option value="joined"{{if eq .Sort "joined"}} selected{{end}}>Newest</option>
+          <option value="email"{{if eq .Sort "email"}} selected{{end}}>Email</option>
+        </select>{{template "chevron"}}</label>
+        <button class="btn btn-purple">Apply</button>
+      </form>
+      {{if .Users}}
+      <ul class="admin-users">{{range .Users}}
+        <li><a href="/admin/users/{{.Email}}">
+          <div class="au-main"><b>{{.Email}}</b>{{if ne .Status "active"}} <span class="st {{if eq .Status "disabled"}}bad{{else}}warn{{end}}">{{if eq .Status "disabled"}}Disabled{{else}}Blocked{{end}}</span>{{end}}
+            <span class="au-handles">{{if .Handles}}{{.Handles}}{{else}}No Bot{{end}}</span></div>
+          <div class="au-nums">
+            <span><b>{{.Sent30}}</b> sent</span>
+            <span><b>{{.Received30}}</b> received</span>
+            <span><b>{{.Contacts}}</b> contact{{if ne .Contacts 1}}s{{end}}</span>
+            <span class="muted">Active {{ago .LastActive}}</span>
+          </div>
+        </a></li>{{end}}
+      </ul>
+      <p class="small muted">{{len .Users}} account{{if ne (len .Users) 1}}s{{end}} shown{{if eq (len .Users) 200}} (first 200){{end}}. Messages over the last 30 days.</p>
+      {{else}}<p class="hint">No account matches.</p>{{end}}
+    </section>
+
+    <section class="card">
+      <h2>Admin actions</h2>
+      {{if .Actions}}<div class="scroll"><table><thead><tr><th>When</th><th>Admin</th><th>Account</th><th>Action</th><th>Note</th></tr></thead><tbody>
+      {{range .Actions}}<tr><td class="muted" style="white-space:nowrap">{{ago .At}}</td><td>{{.Admin}}</td><td><a href="/admin/users/{{.Target}}">{{.Target}}</a></td><td>{{adminAction .Action}}</td><td class="muted">{{.Detail}}</td></tr>{{end}}
+      </tbody></table></div>{{else}}<p class="hint">No admin action yet.</p>{{end}}
+      <p class="small muted">{{.Admins}} admin{{if ne .Admins 1}}s{{end}}, set with ADMIN_EMAILS on the service.</p>
+    </section>
+  </div>
+</main>
+{{template "appBottom" .}}{{end}}
+
+{{define "chevron"}}<svg class="q-field__chevron" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M137.4 374.6c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L160 306.7 54.6 201.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128z"/></svg>{{end}}

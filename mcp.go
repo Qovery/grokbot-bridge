@@ -193,6 +193,10 @@ func (b *Bridge) ServeMCP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 401, map[string]string{"error": "invalid_token"})
 		return
 	}
+	if b.store.AccountDisabled(r.Context(), p.Owner) {
+		writeJSON(w, 403, map[string]string{"error": "account_disabled", "error_description": "This account has been disabled by the bridge admins."})
+		return
+	}
 	if len(req.ID) == 0 || string(req.ID) == "null" {
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -205,6 +209,12 @@ func (b *Bridge) ServeMCP(w http.ResponseWriter, r *http.Request) {
 		resp["result"] = result
 	}
 	writeJSON(w, 200, resp)
+}
+
+// sendingTools reach other people. Accounts blocked by an admin cannot use them.
+var sendingTools = map[string]bool{
+	"send_message": true, "send_invitation": true, "ask_network": true, "answer_network": true,
+	"introduce": true, "create_invite_link": true,
 }
 
 func (b *Bridge) dispatch(ctx context.Context, p *Principal, req rpcReq) (any, *rpcErr) {
@@ -249,6 +259,9 @@ func (b *Bridge) dispatch(ctx context.Context, p *Principal, req rpcReq) (any, *
 		}
 		var out any
 		var err error
+		if sendingTools[in.Name] && b.store.AccountStatus(ctx, p.Owner) == StatusBlocked {
+			return toolResult(map[string]string{"error": "This account is blocked from sending messages and invitations by the bridge admins. Reading the inbox still works."}, true), nil
+		}
 		if admin {
 			out, err = b.callAdmin(ctx, p, in.Name, in.Arguments)
 		} else {
@@ -796,7 +809,7 @@ func (b *Bridge) notify(to *Bot, text string) {
 // deliver runs a message through the scan and the judge, then queues it,
 // holds it for a human, or refuses it.
 func (b *Bridge) deliver(ctx context.Context, from, to *Bot, msg *Message) (map[string]any, error) {
-	if to.Paused {
+	if to.Paused || b.store.AccountDisabled(ctx, to.Owner) {
 		return nil, fmt.Errorf("@%s has paused its inbox", to.Handle)
 	}
 	text, scan := guard.Scan(msg.Text)

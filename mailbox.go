@@ -181,6 +181,18 @@ func (m *Mailbox) Pending(who string) int {
 	return len(m.queues[who])
 }
 
+// PendingAll counts the messages waiting in every inbox.
+func (m *Mailbox) PendingAll() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pruneLocked(m.now())
+	n := 0
+	for _, q := range m.queues {
+		n += len(q)
+	}
+	return n
+}
+
 // DropBetween removes every queued message between two people, both ways.
 // Called when access is revoked, so a cut connection delivers nothing more.
 func (m *Mailbox) DropBetween(a, b string) {

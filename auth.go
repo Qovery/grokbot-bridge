@@ -36,6 +36,9 @@ type AuthConfig struct {
 	// AllowedDomains restricts sign-in to these email domains; empty means any
 	// verified Qovery account.
 	AllowedDomains []string
+	// Disabled reports accounts a platform admin has disabled: their
+	// sessions stop working at once.
+	Disabled func(ctx context.Context, email string) bool
 }
 
 const (
@@ -101,6 +104,9 @@ func (a *AuthConfig) Session(r *http.Request) *session {
 	}
 	var s session
 	if !open(a.Secret, "session", c.Value, &s) || time.Now().Unix() > s.Exp || s.Email == "" {
+		return nil
+	}
+	if a.Disabled != nil && a.Disabled(r.Context(), s.Email) {
 		return nil
 	}
 	return &s

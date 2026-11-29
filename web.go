@@ -24,6 +24,7 @@ type App struct {
 	bridge *Bridge
 	tpl    *template.Template
 	base   string
+	admins map[string]bool // platform admins, from ADMIN_EMAILS
 }
 
 // assetVersion changes whenever any static file changes, so browsers fetch
@@ -77,6 +78,19 @@ var funcs = template.FuncMap{
 		return n
 	},
 	"asset": func() string { return assetVersion },
+	// pct is n as a share of max, for bar charts.
+	"pct": func(n, max int) int {
+		if max <= 0 {
+			return 0
+		}
+		return n * 100 / max
+	},
+	"adminAction": func(a string) string {
+		if s, ok := adminActionNames[a]; ok {
+			return s
+		}
+		return a
+	},
 	"date": func(t any) string {
 		switch v := t.(type) {
 		case time.Time:
@@ -146,7 +160,7 @@ func (a *App) routes() http.Handler {
 	})
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/plain; charset=utf-8")
-		fmt.Fprintf(w, "User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /login\nDisallow: /logout\nDisallow: /oauth/\nDisallow: /invitation/\nDisallow: /email-alerts/\nDisallow: /mcp\nDisallow: /e2e/\n\nSitemap: %s/sitemap.xml\n", a.base)
+		fmt.Fprintf(w, "User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /login\nDisallow: /logout\nDisallow: /oauth/\nDisallow: /invitation/\nDisallow: /email-alerts/\nDisallow: /mcp\nDisallow: /e2e/\nDisallow: /admin\n\nSitemap: %s/sitemap.xml\n", a.base)
 	})
 	mux.HandleFunc("GET /sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "application/xml; charset=utf-8")
@@ -206,6 +220,15 @@ func (a *App) routes() http.Handler {
 			a.render(w, "signin.html", d)
 			return
 		}
+		if a.store.AccountDisabled(r.Context(), email) {
+			setCookie(w, sessionCookie, "", -1)
+			d := a.pageData(r, "signin", "Account disabled | Bridge for Grok Bot")
+			d["Problem"] = "This account is disabled"
+			d["Detail"] = "The bridge admins disabled this account. Its Bots and connected apps no longer work."
+			w.WriteHeader(http.StatusForbidden)
+			a.render(w, "signin.html", d)
+			return
+		}
 		if err := a.store.UpsertAccount(r.Context(), email, sub); err != nil {
 			http.Error(w, "could not save your account", 500)
 			return
@@ -217,6 +240,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /app", a.page)
 	mux.HandleFunc("GET /app/bots/{handle}", a.botPage)
 	mux.HandleFunc("POST /app/{action}", a.action)
+	a.adminRoutes(mux)
 	return securityHeaders(mux)
 }
 
@@ -449,7 +473,7 @@ func (a *App) botPage(w http.ResponseWriter, r *http.Request) {
 		links, _ := a.store.ListInviteLinks(ctx, v.ID)
 		receipts, _ := a.store.SentReceipts(ctx, v.ID, 20)
 		a.render(w, "bot.html", map[string]any{
-			"Me": s.Email, "CSRF": s.CSRF, "B": v, "Keys": mine, "Base": a.base, "Return": "/app/bots/" + v.Handle,
+			"Me": s.Email, "CSRF": s.CSRF, "B": v, "IsAdmin": a.isAdmin(s.Email), "AccountStatus": a.store.AccountStatus(ctx, s.Email), "Keys": mine, "Base": a.base, "Return": "/app/bots/" + v.Handle,
 			"Links": links, "NewLink": takeFlash(w, r, linkFlashCookie), "Receipts": receipts, "Stats": a.store.Stats(ctx, v.ID),
 			"Flash": takeFlash(w, r, flashCookie), "NewKeyValue": takeFlash(w, r, keyFlashCookie), "JudgeOn": a.bridge.judge.Enabled(),
 		})
@@ -550,7 +574,7 @@ func (a *App) page(w http.ResponseWriter, r *http.Request) {
 		heldViews = append(heldViews, map[string]any{"ID": h.ID, "Direction": h.Direction, "From": h.Msg.FromHandle, "To": h.ToHandle, "Text": h.Msg.Text, "Reason": h.Verdict.Reason, "Categories": strings.Join(h.Verdict.Categories, ", ")})
 	}
 	a.render(w, "app.html", map[string]any{
-		"Me": s.Email, "CSRF": s.CSRF, "Bots": views, "Keys": keys, "Activity": activity, "Held": heldViews,
+		"Me": s.Email, "CSRF": s.CSRF, "Bots": views, "IsAdmin": a.isAdmin(s.Email), "AccountStatus": a.store.AccountStatus(ctx, s.Email), "Keys": keys, "Activity": activity, "Held": heldViews,
 		"Flash": takeFlash(w, r, flashCookie), "Base": a.base, "NewKeyValue": takeFlash(w, r, keyFlashCookie),
 		"TTLHours": int(a.bridge.ttl.Hours()), "JudgeOn": a.bridge.judge.Enabled(), "Step": step,
 		"Tab":  dashTab(r.URL.Query().Get("tab")),
@@ -615,6 +639,10 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		return bot
+	}
+	if blockedActions[r.PathValue("action")] && a.store.AccountStatus(ctx, me) == StatusBlocked {
+		back("Your account is blocked from sending invitations and messages by the bridge admins.")
+		return
 	}
 	switch r.PathValue("action") {
 	case "bots":

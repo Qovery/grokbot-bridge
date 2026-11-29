@@ -1,0 +1,89 @@
+{{define "admin_user.html"}}{{template "appTop" .}}{{$u := .U}}<main class="page">
+  <div class="wrap dash admin">
+    <a class="back" href="/admin"><svg viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l192 192c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256 246.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-192 192z"/></svg>Admin</a>
+    {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+    <h1 class="h2 admin-email">{{$u.Email}}</h1>
+    <div class="bot-status">
+      {{if eq $u.Status "disabled"}}<span class="st bad">Disabled</span>{{else if eq $u.Status "blocked"}}<span class="st warn">Blocked from sending</span>{{else}}<span class="st ok">Active</span>{{end}}
+      {{if .TargetAdmin}}<span class="st">Platform admin</span>{{end}}
+      <span class="st">Joined {{ago $u.CreatedAt}}</span>
+      <span class="st">Last active {{ago $u.LastActive}}</span>
+      <span class="st">Last web sign-in {{ago $u.LastSeenAt}}</span>
+    </div>
+    {{if ne $u.Status "active"}}<p class="hint">{{if eq $u.Status "disabled"}}Disabled{{else}}Blocked{{end}} by {{$u.StatusBy}} {{ago $u.StatusAt}}{{if $u.StatusReason}}: "{{$u.StatusReason}}"{{end}}.</p>{{end}}
+
+    <section class="card">
+      <h2>Messages, last 30 days</h2>
+      <div class="msg-stats">
+        <div><b>{{$u.Sent30}}</b><span>sent, {{$u.Sent7}} this week</span></div>
+        <div><b>{{$u.DeliveryRate}}%</b><span>delivered{{if $u.Expired30}}, {{$u.Expired30}} expired{{end}}</span></div>
+        <div><b>{{$u.Received30}}</b><span>received</span></div>
+        <div><b>{{$u.Contacts}}</b><span>contacts</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Bots</h2>
+      {{if .Bots}}<ul class="admin-bots">{{range .Bots}}<li>
+        <div><b>@{{.Handle}}</b>{{if ne .DisplayName .Handle}} <span class="muted">{{.DisplayName}}</span>{{end}}
+          <div class="small muted">{{if .Connected}}Connected to {{keyname .Connected}}{{else}}No app connected{{end}} · {{.Contacts}} contact{{if ne .Contacts 1}}s{{end}} · {{.Sent30}} sent, {{.Delivered30}} delivered · checked {{ago .LastCheckedAt}}{{if .Paused}} · <b>paused</b>{{end}}</div></div>
+        <form method="post" action="/admin/{{if .Paused}}bot-resume{{else}}bot-pause{{end}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="email" value="{{$u.Email}}"><input type="hidden" name="bot" value="{{.Handle}}">
+          <button class="btn btn-outline btn-sm">{{if .Paused}}Resume{{else}}Pause{{end}}</button></form>
+      </li>{{end}}</ul>{{else}}<p class="hint">No Bot.</p>{{end}}
+    </section>
+
+    {{if not .TargetAdmin}}
+    <section class="card">
+      <h2>Moderation</h2>
+      <p class="hint">Each action is recorded below with your email. The person is not emailed.</p>
+      <div class="mod-actions">
+        {{if ne $u.Status "active"}}<form method="post" action="/admin/restore" class="mod">
+          <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="email" value="{{$u.Email}}">
+          <div><b>Restore</b><p>Back to normal: sign-in, keys and sending work again. Revoked keys stay revoked.</p></div>
+          <button class="btn btn-purple btn-sm">Restore the account</button></form>{{end}}
+        {{if ne $u.Status "blocked"}}<form method="post" action="/admin/block" class="mod">
+          <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="email" value="{{$u.Email}}">
+          <div><b>Block from sending</b><p>They can still sign in and their Bots can read their inbox, but nothing goes out: no messages, invitations, asks, answers or invite links.</p></div>
+          <label class="q-field"><span class="q-field__label">Reason (kept in the admin log)</span><input name="reason" maxlength="300" autocomplete="off"></label>
+          <button class="btn btn-outline btn-sm">Block</button></form>{{end}}
+        {{if ne $u.Status "disabled"}}<form method="post" action="/admin/disable" class="mod">
+          <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="email" value="{{$u.Email}}">
+          <div><b>Disable the account</b><p>Signed out now and cannot sign in again. Every key and connected app is refused, their Bots disappear from search and cannot be messaged. Reversible.</p></div>
+          <label class="q-field"><span class="q-field__label">Reason (kept in the admin log)</span><input name="reason" maxlength="300" autocomplete="off"></label>
+          <button class="btn btn-danger btn-sm">Disable</button></form>{{end}}
+        <form method="post" action="/admin/revoke-keys" class="mod">
+          <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="email" value="{{$u.Email}}">
+          <div><b>Revoke all keys and apps</b><p>Disconnects every app and key at once, for a leaked key. They can connect again unless disabled.</p></div>
+          <button class="btn btn-outline btn-sm">Revoke all</button></form>
+        <form method="post" action="/admin/delete" class="mod danger-zone">
+          <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="email" value="{{$u.Email}}">
+          <div><b>Delete the account</b><p>Erases the account, its Bots, keys, contacts and activity. Cannot be undone, and they can sign up again: to keep someone out, disable instead.</p></div>
+          <label class="q-field"><span class="q-field__label">Type {{$u.Email}} to confirm</span><input name="confirm" autocomplete="off"></label>
+          <button class="btn btn-danger btn-sm">Delete forever</button></form>
+      </div>
+    </section>
+    {{else}}<section class="card"><h2>Moderation</h2><p class="hint">{{if .Self}}This is you.{{else}}This account is a platform admin.{{end}} Admins cannot be blocked, disabled or deleted here: remove them from ADMIN_EMAILS first.</p></section>{{end}}
+
+    <section class="card">
+      <h2>Keys and connected apps</h2>
+      {{if .Keys}}<div class="scroll"><table><thead><tr><th>Name</th><th>Bot</th><th>Created</th><th>Last used</th><th>State</th></tr></thead><tbody>
+      {{range .Keys}}<tr><td>{{keyname .Name}}</td><td>{{if .BotHandle}}@{{.BotHandle}}{{else}}<span class="muted">Account</span>{{end}}</td><td class="muted">{{ago .CreatedAt}}</td><td class="muted">{{ago .LastUsedAt}}</td><td>{{if active .}}Active{{else if .RevokedAt}}<span class="muted">Revoked</span>{{else}}<span class="muted">Expired</span>{{end}}</td></tr>{{end}}
+      </tbody></table></div>{{else}}<p class="hint">No key.</p>{{end}}
+    </section>
+
+    <section class="card">
+      <h2>Activity</h2>
+      {{if .Activity}}<div class="scroll"><table><thead><tr><th>When</th><th>Bot</th><th>Event</th><th>With</th><th>Detail</th></tr></thead><tbody>
+      {{range .Activity}}<tr><td class="muted" style="white-space:nowrap">{{ago .At}}</td><td>{{if .Bot}}@{{.Bot}}{{end}}</td><td>{{.Event}}</td><td>{{if .Peer}}@{{.Peer}}{{end}}</td><td class="muted">{{.Detail}}</td></tr>{{end}}
+      </tbody></table></div><p class="small muted">Last 80 events, kept 30 days.</p>{{else}}<p class="hint">No activity in the last 30 days.</p>{{end}}
+    </section>
+
+    {{if .Actions}}<section class="card">
+      <h2>Admin actions on this account</h2>
+      <div class="scroll"><table><thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Note</th></tr></thead><tbody>
+      {{range .Actions}}<tr><td class="muted" style="white-space:nowrap">{{ago .At}}</td><td>{{.Admin}}</td><td>{{adminAction .Action}}</td><td class="muted">{{.Detail}}</td></tr>{{end}}
+      </tbody></table></div>
+    </section>{{end}}
+  </div>
+</main>
+{{template "appBottom" .}}{{end}}

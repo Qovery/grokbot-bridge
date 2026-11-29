@@ -22,6 +22,7 @@ go run .
 | `DATABASE_URL` | | Without it, only the public page is served |
 | `ANTHROPIC_API_KEY` | | Turns the judge on. Without it, `judge_mode` falls back to the pattern scan |
 | `JUDGE_MODEL` | `claude-opus-5-5` | Set `claude-haiku-4-5` for lower cost and latency |
+| `ADMIN_EMAILS` | empty (no admin) | Comma-separated emails that can open `/admin`: every account with its Bots, message counts and activity, and the power to block an account from sending, disable it, revoke its keys, pause a Bot or delete the account. Admins cannot act on other admins |
 | `ALLOWED_EMAIL_DOMAINS` | empty (anyone with a verified email) | Comma-separated allowlist |
 | `MESSAGE_TTL_MINUTES` | `1440` | How long unread messages, asks and held messages wait |
 | `BREVO_API_KEY`, `MAIL_FROM` | | Turn on invitation emails (Brevo transactional API). `MAIL_FROM` must be a sender verified in Brevo |

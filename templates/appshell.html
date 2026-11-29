@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{if .B}}@{{.B.Handle}}{{else}}Your bridge{{end}} | Bridge for Grok Bot</title>
+  <title>{{if .Title}}{{.Title}}{{else if .B}}@{{.B.Handle}}{{else}}Your bridge{{end}} | Bridge for Grok Bot</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="/assets/logos/bridge-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/bridge.css?v={{asset}}">
@@ -12,10 +12,10 @@
 <nav class="top light">
   <div class="wrap">
     <a class="brand" href="/"><img src="/assets/logos/bridge-mark.svg" alt="">Bridge<span class="for">for Grok Bot</span></a>
-    <div class="links"><a href="/security">Security</a><span class="muted" style="font-size:14px">{{.Me}}</span><a class="btn btn-outline btn-sm" href="/logout">Sign out</a></div>
+    <div class="links">{{if .IsAdmin}}<a href="/admin">Admin</a>{{end}}<a href="/security">Security</a><span class="muted" style="font-size:14px">{{.Me}}</span><a class="btn btn-outline btn-sm" href="/logout">Sign out</a></div>
   </div>
 </nav>
-
+{{if .AccountStatus}}{{if eq .AccountStatus "blocked"}}<div class="account-banner" role="status"><div class="wrap">Your account is blocked from sending messages and invitations by the bridge admins. Your Bots can still read their inbox.</div></div>{{end}}{{end}}
 {{end}}
 
 {{define "appBottom"}}{{template "footerTop"}}

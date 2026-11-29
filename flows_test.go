@@ -32,13 +32,14 @@ func testApp(t *testing.T, auth *AuthConfig, mailer *Mailer) (*App, *Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = st.db.Exec(ctx, `TRUNCATE accounts, bots, keys, links, contact_prefs, blocks, activity, e2e_identities, e2e_opks, pending_invites CASCADE`)
+	_, _ = st.db.Exec(ctx, `TRUNCATE accounts, admin_log, bots, keys, links, contact_prefs, blocks, activity, e2e_identities, e2e_opks, pending_invites CASCADE`)
 	st.SetPepper(auth.Secret)
+	auth.Disabled = st.AccountDisabled
 	br := &Bridge{auth: auth, base: auth.BaseURL, onboard: NewOnboarding(), store: st, mail: NewMailbox(time.Hour, 50, 50),
 		net: NewNetwork(time.Hour), judge: fakeJudge{}, ttl: time.Hour, mailer: mailer}
 	tpl := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))
 	go br.RecordReceipts()
-	return &App{auth: auth, store: st, tpl: tpl, base: auth.BaseURL, bridge: br}, st
+	return &App{auth: auth, store: st, tpl: tpl, base: auth.BaseURL, bridge: br, admins: parseAdmins("admin@qovery.example")}, st
 }
 
 func mcpCall(t *testing.T, h http.Handler, path, bearer, tool string, args map[string]any) (map[string]any, bool, *http.Response) {

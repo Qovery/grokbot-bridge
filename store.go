@@ -165,6 +165,21 @@ ALTER TABLE bots ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT '';
 ALTER TABLE bots ADD COLUMN IF NOT EXISTS handle_temp BOOLEAN NOT NULL DEFAULT false;
 -- Bots renamed from a temporary handle before this fix kept it as their name.
 UPDATE bots SET display_name = handle WHERE display_name LIKE 'new\_%' AND handle NOT LIKE 'new\_%' AND NOT handle_temp;
+-- Set by a platform admin: active, blocked (cannot send anything) or
+-- disabled (cannot sign in, keys refused, Bots unreachable).
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS status_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS status_at TIMESTAMPTZ;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS status_by TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS admin_log (
+  id BIGSERIAL PRIMARY KEY,
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  admin TEXT NOT NULL,
+  target TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS admin_log_target ON admin_log (target, at DESC);
 `
 
 type Store struct {
@@ -675,15 +690,16 @@ func (s *Store) findBots(ctx context.Context, q string) ([]Bot, error) {
 	var rows pgx.Rows
 	var err error
 	if strings.Contains(q, "@") && !strings.HasPrefix(q, "@") {
-		rows, err = s.db.Query(ctx, `SELECT `+botCols+` FROM bots WHERE owner = $1 AND findable_by_email ORDER BY created_at LIMIT 5`, strings.ToLower(q))
+		rows, err = s.db.Query(ctx, `SELECT `+botCols+` FROM bots WHERE owner = $1 AND findable_by_email AND owner NOT IN (SELECT email FROM accounts WHERE status = 'disabled') ORDER BY created_at LIMIT 5`, strings.ToLower(q))
 	} else {
 		h := NormHandle(q)
 		if len(h) < 2 {
 			return nil, errors.New("search with at least 2 characters")
 		}
 		like := strings.NewReplacer("%", "", "_", `\_`).Replace(h) + "%"
-		rows, err = s.db.Query(ctx, `SELECT `+botCols+` FROM bots WHERE handle = $1
-			OR (discoverable AND (handle LIKE $2 OR lower(display_name) LIKE '%' || $3 || '%'))
+		rows, err = s.db.Query(ctx, `SELECT `+botCols+` FROM bots WHERE (handle = $1
+			OR (discoverable AND (handle LIKE $2 OR lower(display_name) LIKE '%' || $3 || '%')))
+			AND owner NOT IN (SELECT email FROM accounts WHERE status = 'disabled')
 			ORDER BY (handle = $1) DESC, handle LIMIT 10`, h, like, strings.ToLower(strings.TrimPrefix(q, "@")))
 	}
 	if err != nil {
@@ -1093,7 +1109,8 @@ func (s *Store) Audience(ctx context.Context, bot string) ([]Bot, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+prefixCols("b")+` FROM links l
 		JOIN bots b ON b.id = CASE WHEN l.requester = $1 THEN l.recipient ELSE l.requester END
 		LEFT JOIN contact_prefs p ON p.bot_id = b.id AND p.peer_id = $1
-		WHERE (l.requester = $1 OR l.recipient = $1) AND l.status = 'accepted' AND coalesce(p.allow_broadcasts, true) AND NOT b.paused`, bot)
+		WHERE (l.requester = $1 OR l.recipient = $1) AND l.status = 'accepted' AND coalesce(p.allow_broadcasts, true) AND NOT b.paused
+		AND b.owner NOT IN (SELECT email FROM accounts WHERE status = 'disabled')`, bot)
 	if err != nil {
 		return nil, err
 	}
@@ -1179,4 +1196,5 @@ func (s *Store) Prune(ctx context.Context) {
 	_, _ = s.db.Exec(ctx, `DELETE FROM pending_invites WHERE created_at < now() - interval '14 days'`)
 	_, _ = s.db.Exec(ctx, `DELETE FROM invite_links WHERE expires_at < now() - interval '30 days'`)
 	_, _ = s.db.Exec(ctx, `DELETE FROM message_receipts WHERE sent_at < now() - interval '30 days'`)
+	_, _ = s.db.Exec(ctx, `DELETE FROM admin_log WHERE at < now() - interval '365 days'`)
 }

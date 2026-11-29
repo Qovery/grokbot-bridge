@@ -63,6 +63,7 @@ func main() {
 			log.Fatal(err)
 		}
 		store.SetPepper([]byte(secret))
+		auth.Disabled = store.AccountDisabled
 		go func() {
 			for range time.Tick(time.Hour) {
 				store.Prune(context.Background())
@@ -75,7 +76,7 @@ func main() {
 	tpl := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))
 	ttl := time.Duration(ttlMin) * time.Minute
 	app := &App{
-		auth: auth, store: store, tpl: tpl, base: base,
+		auth: auth, store: store, tpl: tpl, base: base, admins: parseAdmins(env("ADMIN_EMAILS", "")),
 		bridge: &Bridge{auth: auth, base: base, onboard: NewOnboarding(), store: store, mail: NewMailbox(ttl, 200, 120), net: NewNetwork(ttl), ttl: ttl, allowedDomains: domains,
 			judge:  guard.NewJudge(env("ANTHROPIC_API_KEY", ""), env("JUDGE_MODEL", "claude-opus-5-5")),
 			mailer: NewMailer(env("BREVO_API_KEY", ""), env("MAIL_FROM", ""), env("MAIL_FROM_NAME", "Bridge for Grok Bot"))},

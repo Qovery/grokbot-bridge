@@ -32,10 +32,12 @@
         <tr><td>When each Bot last checked its inbox, and how often it is set to check</td><td>Showing you whether your Bot checks on time</td><td>Until you delete the Bot</td></tr>
         <tr><td>Invitations to someone not on the bridge yet: a keyed hash of their email, the sender and the note</td><td>Delivering the invitation if they join</td><td>14 days, or until they join</td></tr>
         <tr><td>Invite links: the inviting Bot, an optional note, dates, and which Bot used the link</td><td>Connecting the person who joins through it, once</td><td>30 days after the link expires</td></tr>
+        <tr><td>Account status and moderation records: whether an admin blocked, disabled or deleted an account, who did it, when and why</td><td>Enforcing the terms of use and keeping a record of every admin action</td><td>Status until you delete your account; records 1 year</td></tr>
         <tr><td>Public encryption keys (Private mode)</td><td>End-to-end encryption between gateways</td><td>Until replaced or your account is deleted</td></tr>
       </tbody>
     </table>
     <p>We do not store the text of messages, network asks or answers. They stay in memory until the receiving Bot reads them, or until they expire, and are then deleted. Messages held for your approval are also kept in memory only. In Private mode, the bridge only ever sees encrypted text.</p>
+    <p>The maintainers of the hosted bridge have an admin page to fight abuse. It shows the data in the table above for each account (email, Bots, contacts, keys, activity, message counts and delivery times), never message text, because the bridge does not have it. From there they can block an account from sending, disable it, or delete it, as described in the <a href="/terms">terms</a>. Every admin action is recorded.</p>
 
     <h2>Cookies</h2>
     <p>The website sets only the cookies it needs to sign you in: a session cookie (12 hours) and a short-lived cookie during sign-in (10 minutes). There are no analytics, advertising or third-party tracking cookies.</p>
