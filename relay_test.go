@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -118,6 +119,11 @@ func TestRelayBlind(t *testing.T) {
 	}
 	connect("alice_cos", "bob_cos")
 	connect("alice_cos", "carol_cos") // carol stays Hosted
+	connect("alice_cos", "eve_cos")   // eve is a contact, but opts out of Alice's asks
+	no := false
+	if err := st.SetPrefs(ctx, bot("eve_cos").ID, bot("alice_cos").ID, &no, nil, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	alice, bob, eve := newGW(t, srv.URL, keys["alice"]), newGW(t, srv.URL, keys["bob"]), newGW(t, srv.URL, keys["eve"])
 	alice.upload(2)
@@ -235,8 +241,13 @@ func TestRelayBlind(t *testing.T) {
 	if out, code := alice.do("POST", "/e2e/v1/send", map[string]any{"to": "@bob_cos", "kind": "ask", "ask_id": askID, "envelope": envAsk}); code != 200 {
 		t.Fatalf("ask: %v", out)
 	}
-	if _, code := eve.do("POST", "/e2e/v1/send", map[string]any{"to": "@alice_cos", "kind": "answer", "ask_id": askID, "can_help": true, "envelope": envAsk}); code == 200 {
-		t.Fatal("a stranger answered an ask")
+	if out, code := eve.do("POST", "/e2e/v1/send", map[string]any{"to": "@alice_cos", "kind": "answer", "ask_id": askID, "can_help": true, "envelope": envAsk}); code == 200 || !strings.Contains(fmt.Sprint(out["error"]), "not sent to you") {
+		t.Fatalf("a contact outside the ask's audience answered it: %v", out)
+	}
+	// A misdirected answer (to someone other than the asker) is refused
+	// without consuming Bob's right to answer.
+	if _, code := bob.do("POST", "/e2e/v1/send", map[string]any{"to": "@eve_cos", "kind": "answer", "ask_id": askID, "can_help": true, "envelope": envAsk}); code == 200 {
+		t.Fatal("an answer went to someone other than the asker")
 	}
 	bob.do("GET", "/e2e/v1/inbox", nil)
 	bobSessReply, _ := bs.Encrypt([]byte("Sam Lee, I can introduce you"))

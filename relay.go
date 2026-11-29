@@ -49,6 +49,18 @@ func (s *Store) PutKeys(ctx context.Context, botID string, id e2e.PublicIdentity
 		return false, err
 	}
 	defer tx.Rollback(ctx)
+	// One writer or reader of a Bot's keys at a time: the prekey cap holds
+	// under concurrent uploads, and a bundle never mixes two identities.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('e2e:' || $1))`, botID); err != nil {
+		return false, err
+	}
+	var stored int
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM e2e_opks WHERE bot_id = $1`, botID).Scan(&stored); err != nil {
+		return false, err
+	}
+	if !changed && stored+len(opks) > maxOPKsStored {
+		return false, fmt.Errorf("at most %d one-time prekeys may be stored", maxOPKsStored)
+	}
 	if _, err = tx.Exec(ctx, `INSERT INTO e2e_identities (bot_id, sign, dh, dh_sig, spk_id, spk, spk_sig) VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (bot_id) DO UPDATE SET sign = $2, dh = $3, dh_sig = $4, spk_id = $5, spk = $6, spk_sig = $7, updated_at = now()`,
 		botID, id.Sign, id.DH, id.DHSig, int64(spkID), spk, spkSig); err != nil {
@@ -83,9 +95,17 @@ func (s *Store) OPKCount(ctx context.Context, botID string) int {
 // Bundle returns a Bot's keys and hands out one one-time prekey, which is
 // deleted in the same statement so it is never served twice.
 func (s *Store) Bundle(ctx context.Context, botID string, consumeOPK bool) (*e2e.Bundle, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('e2e:' || $1))`, botID); err != nil {
+		return nil, err
+	}
 	b := &e2e.Bundle{}
 	var spkID int64
-	err := s.db.QueryRow(ctx, `SELECT sign, dh, dh_sig, spk_id, spk, spk_sig FROM e2e_identities WHERE bot_id = $1`, botID).
+	err = tx.QueryRow(ctx, `SELECT sign, dh, dh_sig, spk_id, spk, spk_sig FROM e2e_identities WHERE bot_id = $1`, botID).
 		Scan(&b.Identity.Sign, &b.Identity.DH, &b.Identity.DHSig, &spkID, &b.SPK, &b.SPKSig)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -97,7 +117,7 @@ func (s *Store) Bundle(ctx context.Context, botID string, consumeOPK bool) (*e2e
 	if consumeOPK {
 		var id int64
 		var pub []byte
-		err := s.db.QueryRow(ctx, `DELETE FROM e2e_opks WHERE ctid IN (SELECT ctid FROM e2e_opks WHERE bot_id = $1 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, pub`, botID).Scan(&id, &pub)
+		err := tx.QueryRow(ctx, `DELETE FROM e2e_opks WHERE ctid IN (SELECT ctid FROM e2e_opks WHERE bot_id = $1 ORDER BY id LIMIT 1) RETURNING id, pub`, botID).Scan(&id, &pub)
 		if err == nil {
 			u := uint32(id)
 			b.OPKID, b.OPK = &u, pub
@@ -105,7 +125,7 @@ func (s *Store) Bundle(ctx context.Context, botID string, consumeOPK bool) (*e2e
 			return nil, err
 		}
 	}
-	return b, nil
+	return b, tx.Commit(ctx)
 }
 
 // HTTP
@@ -178,7 +198,7 @@ func (b *Bridge) relayKeys(r *http.Request, me *Bot) (any, error) {
 		return nil, err
 	}
 	ctx := r.Context()
-	if len(in.OPKs)+b.store.OPKCount(ctx, me.ID) > maxOPKsStored {
+	if len(in.OPKs) > maxOPKsStored {
 		return nil, fmt.Errorf("at most %d one-time prekeys may be stored", maxOPKsStored)
 	}
 	opks := make([]e2e.OneTimePreKey, 0, len(in.OPKs))
@@ -287,22 +307,30 @@ func (b *Bridge) relaySend(r *http.Request, me *Bot) (any, error) {
 		msg.AskID, msg.WantReply = in.AskID, true
 		msg.AskMode = b.net.Mode(in.AskID)
 	case "answer":
-		ask, c, why := b.net.Answer(in.AskID, me.ID, in.CanHelp)
+		ask, why := b.net.PeekAnswer(in.AskID, me.ID)
 		if why != "" {
 			return nil, errors.New(why)
 		}
 		if ask.From != peer.ID {
 			return nil, errors.New("answers go to the asker only")
 		}
-		msg.AskID, msg.AskMode, msg.CanHelp, closes = ask.ID, ask.Mode, in.CanHelp, c
+		msg.AskID, msg.AskMode, msg.CanHelp = ask.ID, ask.Mode, in.CanHelp
 	default:
 		return nil, errors.New(`kind is "message", "ask" or "answer"`)
 	}
 	if err := b.mail.Put(msg); err != nil {
 		return nil, err
 	}
-	if closes {
-		b.mail.DropAsk(in.AskID)
+	switch in.Kind {
+	case "answer": // recorded only once the answer is queued
+		if closes = b.net.CommitAnswer(in.AskID, me.ID, in.CanHelp); closes {
+			b.mail.DropAsk(in.AskID)
+		}
+	case "ask": // an anycast closed while this copy was queued: withdraw it
+		if b.net.Closed(in.AskID) {
+			b.mail.DropAsk(in.AskID)
+			return nil, errors.New("this ask was closed before this copy was delivered")
+		}
 	}
 	detail := fmt.Sprintf("%s, end-to-end encrypted, %d bytes", in.Kind, len(in.Envelope))
 	b.store.Log(ctx, me.Owner, me.Handle, peer.Handle, "sent", detail)

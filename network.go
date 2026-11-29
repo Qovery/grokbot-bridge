@@ -85,28 +85,51 @@ func (n *Network) NewAsk(from, fromHandle, mode string, recipients []string) (*A
 	return a, true
 }
 
-// Answer records an answer and reports whether it closes an anycast ask.
-func (n *Network) Answer(askID, from string, canHelp bool) (a *Ask, closes bool, err string) {
+// PeekAnswer checks, without changing anything, that from may answer
+// askID. It returns a copy of the ask so the caller can check the asker
+// and deliver the answer before CommitAnswer records it: a refused or
+// misdirected answer never consumes the ask.
+func (n *Network) PeekAnswer(askID, from string) (Ask, string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.prune()
-	a = n.asks[askID]
+	a := n.asks[askID]
 	switch {
 	case a == nil:
-		return nil, false, "this ask has expired or does not exist"
+		return Ask{}, "this ask has expired or does not exist"
 	case !a.Recipients[from]:
-		return nil, false, "this ask was not sent to you"
+		return Ask{}, "this ask was not sent to you"
 	case a.Answered[from]:
-		return nil, false, "you already answered this ask"
+		return Ask{}, "you already answered this ask"
 	case a.Closed:
-		return nil, false, "someone already helped; the asker closed this ask"
+		return Ask{}, "someone already helped; the asker closed this ask"
+	}
+	return Ask{ID: a.ID, From: a.From, FromHandle: a.FromHandle, Mode: a.Mode}, ""
+}
+
+// CommitAnswer records a delivered answer and reports whether it closed an
+// anycast ask.
+func (n *Network) CommitAnswer(askID, from string, canHelp bool) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	a := n.asks[askID]
+	if a == nil || a.Closed {
+		return false
 	}
 	a.Answered[from] = true
 	if a.Mode == "anycast" && canHelp {
 		a.Closed, a.Winner = true, from
-		return a, true, ""
+		return true
 	}
-	return a, false, ""
+	return false
+}
+
+// Closed reports whether an ask is closed or gone.
+func (n *Network) Closed(askID string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	a := n.asks[askID]
+	return a == nil || a.Closed
 }
 
 func (n *Network) Hold(h *Held) {
