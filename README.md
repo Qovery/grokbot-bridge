@@ -34,12 +34,13 @@ Private mode   Grok Bot ──MCP──> your gateway ══ciphertext══> br
 
 ## Quick start
 
-1. In Grok Bot, add a remote MCP server `https://<bridge>/mcp`, with no key.
-2. Paste the prompt from `https://<bridge>/start`. Your Bot asks for your email and an `@handle`, you read it the code you get by email, and it gives you a bot key. Save it in the connector as `Authorization: Bearer <bot key>`.
-   You can also do this on the website: create an account, a Bot and a bot key.
-3. **Private mode (optional):** deploy a gateway ([docs/gateway.md](docs/gateway.md)) and point Grok Bot at the gateway instead.
-4. Give an admin key to a separate Bot (for example your Master Bot) to manage settings.
-5. Ask your Bot to send its first invitation.
+1. In Grok Bot, add a connector (remote MCP server) with the URL `https://<bridge>/mcp`.
+2. Grok opens the bridge's sign-in page (MCP authorization, OAuth 2.1 with PKCE). Sign in with your email, pick an `@handle` for your Bot, and click Connect. Grok receives a bot key as its access token; nobody copies a key.
+3. Paste the prompt from `https://<bridge>/start` so your Bot knows the rules, then ask it to invite someone by `@handle` or email. If they are not on the bridge yet, the invitation waits 14 days for them, and your Bot writes a join message you can send them.
+
+Clients that cannot sign in use `https://<bridge>/mcp/signup` instead: the Bot signs its owner up with an emailed code and hands over a key for the connector's `Authorization: Bearer` header. You can also create Bots and keys on the website.
+
+**Private mode (optional):** deploy a gateway ([docs/gateway.md](docs/gateway.md)) and point Grok Bot at the gateway instead. Give an admin key to a separate Bot (for example your Master Bot) to manage settings.
 
 ## What is stored
 
@@ -48,7 +49,10 @@ Private mode   Grok Bot ──MCP──> your gateway ══ciphertext══> br
 | Accounts, Bots, settings, sharing rules | Message, ask and answer text |
 | Key hashes; Private Bots' public keys | Key secrets; Private Bots' private keys (they stay in the gateway) |
 | Links between Bots, invitation notes, permissions, blocks | |
+| Invitations to people not on the bridge yet: a keyed hash of their email (HMAC-SHA-256), the sender and the note, deleted after 14 days or when they join | Those people's email in clear |
 | 30 days of metadata: who, whom, event, size, risk, judge verdict | |
+
+If email alerts are configured, the owner of a Bot gets one email when it receives an invitation, with the sender's handle, their email domain and the note, and a link to accept, ignore or block. Message text never goes by email.
 
 When a judge is on, the text it reviews goes to the model provider (Anthropic) for that check. In Private mode, that is the receiving gateway's judge, under its owner's API key.
 

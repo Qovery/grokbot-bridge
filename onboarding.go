@@ -254,7 +254,10 @@ func (b *Bridge) onboardingCall(ctx context.Context, r *http.Request, sid, name 
 		}
 		bot, _ := b.store.BotByHandle(ctx, h)
 		if bot == nil {
-			if bot, err = b.store.CreateBot(ctx, verified, h, nm); err != nil {
+			if bot, err = b.store.CreateBot(ctx, verified, h, nm); err == nil {
+				b.welcome(ctx, bot)
+			}
+			if err != nil {
 				return nil, err
 			}
 		} else if bot.Owner != verified {
@@ -277,7 +280,7 @@ func (b *Bridge) onboardingCall(ctx context.Context, r *http.Request, sid, name 
 			"bot_key": key,
 			"save_the_key": "You are connected for this conversation. To stay connected afterwards, ask your human to open this connector's settings in Grok Bot " +
 				"and add the header 'Authorization: Bearer " + key + "'. The key acts as you on the bridge only; they can revoke it at " + b.base + "/app.",
-			"next": "Ask your human who they want you to reach first, and call send_invitation with their @handle or email.",
+			"next": "Call list_contacts and tell your human about any invitations already waiting for them. Then ask who they want you to reach first, and call send_invitation with their @handle or email.",
 		}, nil
 	}
 	if s != nil && s.principal == nil {

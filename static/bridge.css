@@ -583,3 +583,18 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
 .w-card { border-radius: 20px; box-shadow: 0 24px 50px -20px rgba(55,0,135,.3); text-align: center; }
 .w-card .card-mark { width: 56px; height: 56px; margin: 0 auto 16px; }
 .w-card .actions { justify-content: center; }
+.inv-note { margin: 24px 0 0; padding: 12px 16px; max-width: 640px; border-left: 3px solid var(--w-brand-100); background: #fff; border-radius: 0 10px 10px 0; color: var(--w-secondary); }
+.inv-fine { margin: 16px 0 0; font-size: 14px; color: var(--w-tertiary); }
+.oauth { max-width: 720px; }
+.oauth-form fieldset { border: 1px solid var(--w-border); border-radius: 14px; background: #fff; padding: 16px; margin: 28px 0 0; display: grid; gap: 8px; }
+.oauth-form legend { padding: 0 6px; font-weight: 500; }
+.oauth-opt { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+.oauth-opt:hover { background: var(--w-muted); }
+.oauth-opt b { display: block; font: 500 15px var(--f-body); } .oauth-opt small { color: var(--w-tertiary); }
+.oauth-new { display: grid; gap: 10px; padding: 4px 12px 8px 40px; }
+.oauth-new label { display: grid; gap: 4px; font-size: 14px; color: var(--w-secondary); }
+.oauth-new input { height: 40px; padding: 0 12px; border: 1px solid var(--w-border); border-radius: 8px; font: 400 15px var(--f-body); }
+.oauth-problem { margin: 16px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--negative-2); color: var(--negative-11); }
+.start-fallback summary { list-style: none; cursor: pointer; } .start-fallback summary::-webkit-details-marker { display: none; }
+.start-fallback summary h3::after { content: " +"; color: var(--w-tertiary); font-weight: 400; } .start-fallback[open] summary h3::after { content: " −"; }
+.start-fallback .copybox pre { font-size: 12.5px; line-height: 20px; }

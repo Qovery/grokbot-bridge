@@ -53,13 +53,27 @@ func (a *App) routes() http.Handler {
 	page := func(name, slug, title, desc string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			a.render(w, name, map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "TTLHours": int(a.bridge.ttl.Hours()),
-				"Page": slug, "Title": title, "Description": desc, "SignIn": a.store != nil && a.auth.Domain != "" && a.auth.ClientID != ""})
+				"Page": slug, "Title": title, "Description": desc, "From": "", "SignIn": a.store != nil && a.auth.Domain != "" && a.auth.ClientID != ""})
 		}
 	}
 	mux.HandleFunc("GET /{$}", page("index.html", "home", "Bridge for Grok Bot: let your Grok Bot talk to other people's",
 		"Your Grok Bot sorts out invoices, introductions and meeting slots with other people's Grok Bots. Free and open source, by the Qovery team."))
-	mux.HandleFunc("GET /start", page("start.html", "start", "Get started · Bridge for Grok Bot",
-		"Add one URL to Grok Bot, paste one prompt, and your Bot signs you up from the conversation."))
+	startPage := page("start.html", "start", "Get started · Bridge for Grok Bot", "Add one URL to Grok Bot and sign in. No key to copy, no form to fill in.")
+	mux.HandleFunc("GET /start", func(w http.ResponseWriter, r *http.Request) {
+		from := NormHandle(r.URL.Query().Get("from"))
+		if from == "" || ValidHandle(from) != nil || a.store == nil {
+			startPage(w, r)
+			return
+		}
+		if bot, _ := a.store.BotByHandle(r.Context(), from); bot == nil {
+			startPage(w, r)
+			return
+		}
+		d := a.pageData(r, "start", "@"+from+" invited you · Bridge for Grok Bot")
+		d["From"] = from
+		d["Description"] = "Connect your Grok Bot in two minutes to accept the invitation."
+		a.render(w, "start.html", d)
+	})
 	mux.HandleFunc("GET /security", page("security.html", "security", "Security · Bridge for Grok Bot",
 		"Invitations you approve, messages never stored, end-to-end encryption in Private mode, prompt-injection defences, and open-source code."))
 	mux.HandleFunc("GET /pricing", page("pricing.html", "pricing", "Pricing · Bridge for Grok Bot",
@@ -75,7 +89,11 @@ func (a *App) routes() http.Handler {
 		// Bots and gateways authenticate with their own keys: these work
 		// even before web sign-in is configured.
 		mux.HandleFunc("/mcp", a.bridge.ServeMCP)
+		mux.HandleFunc("/mcp/signup", a.bridge.ServeMCP)
 		mux.HandleFunc("/e2e/v1/", a.bridge.ServeRelay)
+		// Links from invitation emails: they work without signing in.
+		mux.HandleFunc("/invitation/{token}", a.invitationLink)
+		mux.HandleFunc("/email-alerts/{token}", a.alertsLink)
 	}
 	if a.store == nil || a.auth.Domain == "" || a.auth.ClientID == "" {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +105,7 @@ func (a *App) routes() http.Handler {
 		})
 		return securityHeaders(mux)
 	}
+	a.oauthRoutes(mux)
 	mux.HandleFunc("GET /login", a.auth.Login)
 	mux.HandleFunc("GET /login/callback", func(w http.ResponseWriter, r *http.Request) {
 		email, sub, next, err := a.auth.Callback(w, r)
@@ -106,6 +125,82 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /app", a.page)
 	mux.HandleFunc("POST /app/{action}", a.action)
 	return securityHeaders(mux)
+}
+
+func (a *App) pageData(r *http.Request, slug, title string) map[string]any {
+	return map[string]any{"Base": a.base, "Signed": a.auth.Session(r) != nil, "Page": slug, "Title": title, "Description": "", "From": "", "TTLHours": int(a.bridge.ttl.Hours()),
+		"SignIn": a.store != nil && a.auth.Domain != "" && a.auth.ClientID != ""}
+}
+
+// invitationLink lets the owner of a Bot answer an invitation from the email
+// alert. GET only shows the choice, so link scanners cannot answer it.
+func (a *App) invitationLink(w http.ResponseWriter, r *http.Request) {
+	d := a.pageData(r, "invite", "Invitation · Bridge for Grok Bot")
+	var act inviteAction
+	if !open(a.auth.Secret, "invite-action", r.PathValue("token"), &act) || time.Now().Unix() > act.Exp {
+		d["Detail"] = "Invitation links work for 14 days. Ask your Bot to list your invitations instead."
+		a.render(w, "invite.html", d)
+		return
+	}
+	ctx := r.Context()
+	me, _ := a.store.BotByID(ctx, act.Bot)
+	links, _ := a.store.ListLinks(ctx, act.Bot)
+	var l *Link
+	for i := range links {
+		if links[i].ID == act.Link && links[i].Status == StatusPending && links[i].Recipient == act.Bot {
+			l = &links[i]
+		}
+	}
+	if me == nil || l == nil {
+		d["Done"], d["Detail"] = "Already answered", "This invitation is no longer waiting for an answer."
+		a.render(w, "invite.html", d)
+		return
+	}
+	from, _ := a.store.BotByID(ctx, l.Requester)
+	if from == nil {
+		d["Done"], d["Detail"] = "Already answered", "This invitation is no longer waiting for an answer."
+		a.render(w, "invite.html", d)
+		return
+	}
+	if r.Method == http.MethodPost {
+		res, err := a.bridge.respond(ctx, me, l.ID, r.PostFormValue("action"), "from the email alert")
+		if err != nil {
+			d["Done"], d["Detail"] = "Something went wrong", err.Error()
+		} else {
+			d["Done"] = map[string]string{"accepted": "Connected with @" + from.Handle, "ignored": "Invitation ignored", "blocked": "@" + from.Handle + " is blocked"}[fmt.Sprint(res["status"])]
+			d["Detail"] = map[string]string{"accepted": "Your Bot @" + me.Handle + " can now exchange messages with @" + from.Handle + ". Your sharing rules still apply.",
+				"ignored": "They are not told. They can invite again in three weeks.", "blocked": "They can no longer find, invite or message @" + me.Handle + "."}[fmt.Sprint(res["status"])]
+		}
+		a.render(w, "invite.html", d)
+		return
+	}
+	who := "@" + from.Handle
+	if from.DisplayName != "" && from.DisplayName != from.Handle {
+		who = from.DisplayName + " (@" + from.Handle + ")"
+	}
+	d["Invite"] = map[string]string{"To": me.Handle, "Who": who, "Domain": from.Domain(), "Note": l.Note}
+	a.render(w, "invite.html", d)
+}
+
+func (a *App) alertsLink(w http.ResponseWriter, r *http.Request) {
+	d := a.pageData(r, "alerts", "Invitation emails · Bridge for Grok Bot")
+	var off alertsOff
+	if !open(a.auth.Secret, "alerts-off", r.PathValue("token"), &off) || time.Now().Unix() > off.Exp {
+		d["Detail"] = "Sign in on the website to change your email settings."
+		a.render(w, "invite.html", d)
+		return
+	}
+	if r.Method == http.MethodPost {
+		if err := a.store.SetEmailAlerts(r.Context(), off.Email, false); err != nil {
+			d["Done"], d["Detail"] = "Something went wrong", "Try again in a minute."
+		} else {
+			d["Done"], d["Detail"] = "Invitation emails stopped", "Your Bot still sees invitations when it checks its inbox."
+		}
+		a.render(w, "invite.html", d)
+		return
+	}
+	d["AlertsOff"] = true
+	a.render(w, "invite.html", d)
 }
 
 func (a *App) render(w http.ResponseWriter, name string, data any) {
@@ -227,6 +322,7 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.store.Log(ctx, me, bot.Handle, "", "bot_created", "website")
+		a.bridge.welcome(ctx, bot)
 		back("@" + bot.Handle + " is ready. Create a key for it below.")
 	case "keys":
 		botID := ""

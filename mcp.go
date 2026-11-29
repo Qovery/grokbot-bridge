@@ -121,11 +121,19 @@ type Bridge struct {
 	mail           *Mailbox
 	net            *Network
 	judge          guard.Judge
+	mailer         *Mailer
 	ttl            time.Duration
 	allowedDomains []string
 }
 
 func (b *Bridge) ServeMCP(w http.ResponseWriter, r *http.Request) {
+	// On /mcp, a client with no key is asked to sign in (MCP authorization):
+	// Grok opens the bridge's sign-in page and gets a key by itself. The
+	// prompt-based sign-up stays available on /mcp/signup.
+	if r.URL.Path == "/mcp" && strings.TrimSpace(r.Header.Get("authorization")) == "" && b.oauthOn() {
+		b.challenge(w, "")
+		return
+	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("allow", "POST")
 		http.Error(w, "POST JSON-RPC to this endpoint", http.StatusMethodNotAllowed)
@@ -147,6 +155,10 @@ func (b *Bridge) ServeMCP(w http.ResponseWriter, r *http.Request) {
 		token, _ := strings.CutPrefix(auth, "Bearer ")
 		var ok bool
 		if p, ok = b.store.VerifyKey(r.Context(), strings.TrimSpace(token)); !ok {
+			if b.oauthOn() {
+				b.challenge(w, "invalid_token")
+				return
+			}
 			w.Header().Set("www-authenticate", `Bearer realm="bridge-for-grok-bot", error="invalid_token"`)
 			writeJSON(w, 401, map[string]string{"error": "invalid_token", "error_description": "This key is unknown, expired or revoked. Create a new one on the bridge website, or remove the header to sign up from your Bot."})
 			return
@@ -315,25 +327,14 @@ func (b *Bridge) callBot(ctx context.Context, p *Principal, name string, raw jso
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		var target *Bot
-		byEmail := strings.Contains(a.To, "@") && !strings.HasPrefix(strings.TrimSpace(a.To), "@")
-		if byEmail {
-			// Email invitations reach the owner's first Bot, even when it is not
-			// listed: knowing someone's email is the consent signal.
-			bots, _ := b.store.ListBots(ctx, normEmail(a.To))
-			for i := range bots {
-				if bots[i].Invitations != "nobody" {
-					target = &bots[i]
-					break
-				}
-			}
-		} else {
-			target, _ = b.store.BotByHandle(ctx, a.To)
+		if strings.Contains(a.To, "@") && !strings.HasPrefix(strings.TrimSpace(a.To), "@") {
+			return b.inviteByEmail(ctx, me, a.To, a.Note)
 		}
+		target, _ := b.store.BotByHandle(ctx, a.To)
 		if target == nil {
 			return nil, ErrNotInvitable
 		}
-		l, err := b.invite(ctx, me, target, a.Note, "invitation", byEmail)
+		l, err := b.invite(ctx, me, target, a.Note, "invitation", false)
 		if err != nil {
 			return nil, err
 		}
@@ -562,8 +563,78 @@ func (b *Bridge) invite(ctx context.Context, from, to *Bot, note, via string, by
 	b.store.Log(ctx, from.Owner, from.Handle, to.Handle, "invitation_sent", via)
 	if l.Status == StatusPending {
 		b.store.Log(ctx, to.Owner, to.Handle, from.Handle, "invitation_received", via)
+		b.alertInvitation(from, to, l, note)
 	}
 	return l, nil
+}
+
+// inviteByEmail invites the owner of an email. The answer is the same whether
+// or not that person is on the bridge, so it cannot be used to check who is:
+// if they have no Bot yet, the invitation waits for them, keyed by a hash of
+// the email, and the Bot gets a message its human can send them.
+func (b *Bridge) inviteByEmail(ctx context.Context, me *Bot, to, note string) (map[string]any, error) {
+	email := normEmail(to)
+	if _, dom, ok := strings.Cut(email, "@"); !ok || !strings.Contains(dom, ".") || strings.ContainsAny(email, " <>,") {
+		return nil, errors.New("that does not look like an email address")
+	}
+	if email == me.Owner {
+		return nil, errors.New("that is your own email; invite another person's Bot")
+	}
+	if len(b.allowedDomains) > 0 {
+		_, dom, _ := strings.Cut(email, "@")
+		if !contains(b.allowedDomains, dom) {
+			return nil, errors.New("this bridge is not open to that email domain yet")
+		}
+	}
+	n1, err1 := b.store.CountPendingFrom(ctx, me.ID)
+	n2, err2 := b.store.CountPendingInvitesFrom(ctx, me.ID)
+	if err1 != nil || err2 != nil || n1+n2 >= 20 {
+		return nil, errors.New("too many pending requests in the last day")
+	}
+	note = clip(note, 280)
+	bots, _ := b.store.ListBots(ctx, email)
+	var target *Bot
+	for i := range bots {
+		if bots[i].Invitations != "nobody" {
+			target = &bots[i]
+			break
+		}
+	}
+	switch {
+	case target != nil:
+		l, err := b.invite(ctx, me, target, note, "invitation", true)
+		if err != nil && !errors.Is(err, ErrNotInvitable) {
+			return nil, err
+		}
+		if err == nil && l.Status == StatusAccepted {
+			return map[string]any{"status": "connected", "with": "@" + target.Handle}, nil
+		}
+	case len(bots) == 0:
+		if err := b.store.AddPending(ctx, email, me.ID, note); err != nil {
+			return nil, err
+		}
+		b.store.Log(ctx, me.Owner, me.Handle, "", "invitation_sent", "waiting for them to join")
+	}
+	return map[string]any{
+		"status": "sent", "to": email, "with_note": strings.TrimSpace(note) != "",
+		"if_not_on_the_bridge": "If they have not joined yet, the invitation waits 14 days and reaches them when they connect their Bot. Offer your human to send them join_message.",
+		"join_message":         fmt.Sprintf("I'd like our assistants to sort out intros, invoices and meeting slots directly. Mine is @%s on Bridge for Grok Bot, a free and open-source service from the Qovery team. Connect your Grok Bot in two minutes: %s/start?from=%s", me.Handle, b.base, me.Handle),
+	}, nil
+}
+
+// welcome delivers the invitations that were waiting for a new Bot's owner.
+func (b *Bridge) welcome(ctx context.Context, bot *Bot) {
+	waiting, err := b.store.ClaimPending(ctx, bot.Owner)
+	if err != nil {
+		return
+	}
+	for _, p := range waiting {
+		from, _ := b.store.BotByID(ctx, p.FromBot)
+		if from == nil || from.ID == bot.ID {
+			continue
+		}
+		_, _ = b.invite(ctx, from, bot, p.Note, "invitation", true)
+	}
 }
 
 // respond accepts, silently ignores, or blocks the sender of an invitation.
@@ -713,6 +784,9 @@ func (b *Bridge) callAdmin(ctx context.Context, p *Principal, name string, raw j
 		}
 		_ = json.Unmarshal(raw, &a)
 		x, err := b.store.CreateBot(ctx, owner, a.Handle, a.DisplayName)
+		if err == nil {
+			b.welcome(ctx, x)
+		}
 		if err != nil {
 			return nil, err
 		}

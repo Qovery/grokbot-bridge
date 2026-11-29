@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -120,9 +121,90 @@ CREATE TABLE IF NOT EXISTS activity (
   detail TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS activity_owner ON activity (owner, at DESC);
+-- Invitations to people not on the bridge yet: only a keyed hash of their
+-- email, kept 14 days, delivered when that email creates a Bot.
+CREATE TABLE IF NOT EXISTS pending_invites (
+  email_hash BYTEA NOT NULL,
+  from_bot TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (email_hash, from_bot)
+);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email_alerts BOOLEAN NOT NULL DEFAULT true;
 `
 
-type Store struct{ db *pgxpool.Pool }
+type Store struct {
+	db     *pgxpool.Pool
+	pepper []byte // keys the email hashes of pending invitations
+}
+
+// PendingTTL is how long an invitation waits for someone to join.
+const PendingTTL = 14 * 24 * time.Hour
+
+// SetPepper sets the secret that keys pending-invitation email hashes. Without
+// it, those hashes could be reversed by hashing a list of known emails.
+func (s *Store) SetPepper(secret []byte) {
+	h := hmac.New(sha256.New, secret)
+	h.Write([]byte("pending-invite-email"))
+	s.pepper = h.Sum(nil)
+}
+
+func (s *Store) emailHash(email string) []byte {
+	h := hmac.New(sha256.New, s.pepper)
+	h.Write([]byte(normEmail(email)))
+	return h.Sum(nil)
+}
+
+// AddPending records an invitation for an email that has no Bot yet.
+func (s *Store) AddPending(ctx context.Context, email, fromBot, note string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO pending_invites (email_hash, from_bot, note) VALUES ($1, $2, $3)
+		ON CONFLICT (email_hash, from_bot) DO UPDATE SET note = EXCLUDED.note, created_at = now()`, s.emailHash(email), fromBot, note)
+	return err
+}
+
+// CountPendingInvitesFrom counts invitations a Bot left for non-members today.
+func (s *Store) CountPendingInvitesFrom(ctx context.Context, bot string) (int, error) {
+	var n int
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM pending_invites WHERE from_bot = $1 AND created_at > now() - interval '1 day'`, bot).Scan(&n)
+	return n, err
+}
+
+type PendingInvite struct{ FromBot, Note string }
+
+// ClaimPending removes and returns the invitations waiting for an email.
+func (s *Store) ClaimPending(ctx context.Context, email string) ([]PendingInvite, error) {
+	rows, err := s.db.Query(ctx, `DELETE FROM pending_invites WHERE email_hash = $1 RETURNING from_bot, note, created_at`, s.emailHash(email))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PendingInvite
+	for rows.Next() {
+		var p PendingInvite
+		var at time.Time
+		if err := rows.Scan(&p.FromBot, &p.Note, &at); err != nil {
+			return nil, err
+		}
+		if time.Since(at) < PendingTTL {
+			out = append(out, p)
+		}
+	}
+	return out, rows.Err()
+}
+
+// EmailAlerts reports whether an account wants invitation emails.
+func (s *Store) EmailAlerts(ctx context.Context, email string) bool {
+	var on bool
+	if err := s.db.QueryRow(ctx, `SELECT email_alerts FROM accounts WHERE email = $1`, email).Scan(&on); err != nil {
+		return false
+	}
+	return on
+}
+
+func (s *Store) SetEmailAlerts(ctx context.Context, email string, on bool) error {
+	_, err := s.db.Exec(ctx, `UPDATE accounts SET email_alerts = $2 WHERE email = $1`, email, on)
+	return err
+}
 
 func OpenStore(ctx context.Context, url string) (*Store, error) {
 	db, err := pgxpool.New(ctx, url)
@@ -747,4 +829,5 @@ func (s *Store) ListActivity(ctx context.Context, owner string, limit int) ([]Ac
 
 func (s *Store) Prune(ctx context.Context) {
 	_, _ = s.db.Exec(ctx, `DELETE FROM activity WHERE at < now() - interval '30 days'`)
+	_, _ = s.db.Exec(ctx, `DELETE FROM pending_invites WHERE created_at < now() - interval '14 days'`)
 }

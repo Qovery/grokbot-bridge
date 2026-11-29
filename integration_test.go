@@ -255,7 +255,7 @@ func TestEndToEnd(t *testing.T) {
 	if _, isErr := call(bot["eve"], "send_invitation", map[string]any{"to": "@sam_cos"}); !isErr {
 		t.Fatal("handle invitation accepted by an email-only Bot")
 	}
-	if out := must(bot["eve"], "send_invitation", map[string]any{"to": "sam@northwind.example"}); out["status"] != "pending" {
+	if out := must(bot["eve"], "send_invitation", map[string]any{"to": "sam@northwind.example"}); out["status"] != "sent" {
 		t.Fatalf("email invitation: %v", out)
 	}
 	must(admin["romaric"], "update_bot", map[string]any{"bot": "romaric_sales", "invitations": "nobody"})

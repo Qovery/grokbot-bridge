@@ -1,0 +1,307 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"html/template"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func testApp(t *testing.T, auth *AuthConfig, mailer *Mailer) (*App, *Store) {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	st, err := OpenStore(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.db.Exec(ctx, `TRUNCATE accounts, bots, keys, links, contact_prefs, blocks, activity, e2e_identities, e2e_opks, pending_invites CASCADE`)
+	st.SetPepper(auth.Secret)
+	br := &Bridge{auth: auth, base: auth.BaseURL, onboard: NewOnboarding(), store: st, mail: NewMailbox(time.Hour, 50, 50),
+		net: NewNetwork(time.Hour), judge: fakeJudge{}, ttl: time.Hour, mailer: mailer}
+	tpl := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))
+	return &App{auth: auth, store: st, tpl: tpl, base: auth.BaseURL, bridge: br}, st
+}
+
+func mcpCall(t *testing.T, h http.Handler, path, bearer, tool string, args map[string]any) (map[string]any, bool, *http.Response) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
+	req := httptest.NewRequest("POST", path, bytes.NewReader(body))
+	if bearer != "" {
+		req.Header.Set("authorization", "Bearer "+bearer)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	res, _ := out["result"].(map[string]any)
+	sc, _ := res["structuredContent"].(map[string]any)
+	isErr, _ := res["isError"].(bool)
+	return sc, isErr, rec.Result()
+}
+
+func keysOf(m map[string]any) string {
+	var k []string
+	for x := range m {
+		k = append(k, x)
+	}
+	sort.Strings(k)
+	return strings.Join(k, ",")
+}
+
+func TestInviteSomeoneNotOnTheBridge(t *testing.T) {
+	var mu sync.Mutex
+	var mails []map[string]any
+	brevo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		mu.Lock()
+		mails = append(mails, m)
+		mu.Unlock()
+		w.WriteHeader(201)
+	}))
+	defer brevo.Close()
+	mailer := NewMailer("k", "bridge@example.com", "Bridge")
+	mailer.endpoint = brevo.URL
+	auth := &AuthConfig{BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("s"), 32)}
+	app, st := testApp(t, auth, mailer)
+	h := app.routes()
+	ctx := context.Background()
+
+	_ = st.UpsertAccount(ctx, "romaric@qovery.example", "r")
+	rom, _ := st.CreateBot(ctx, "romaric@qovery.example", "romaric_cos", "Romaric's chief of staff")
+	key, _ := st.CreateKey(ctx, rom.Owner, rom.ID, "test", 30)
+
+	// Morgan has no account yet: the invitation waits.
+	sent, isErr, _ := mcpCall(t, h, "/mcp", key, "send_invitation", map[string]any{"to": "Morgan@Example.com", "note": "Let our Bots talk"})
+	if isErr || sent["status"] != "sent" || !strings.Contains(sent["join_message"].(string), "/start?from=romaric_cos") {
+		t.Fatalf("invite a non-member: %v", sent)
+	}
+
+	// Someone who refuses invitations gets exactly the same answer.
+	_ = st.UpsertAccount(ctx, "closed@example.org", "c")
+	closed, _ := st.CreateBot(ctx, "closed@example.org", "closed_bot", "")
+	nobody := "nobody"
+	_ = st.UpdateBot(ctx, closed.ID, BotSettings{Invitations: &nobody})
+	same, isErr, _ := mcpCall(t, h, "/mcp", key, "send_invitation", map[string]any{"to": "closed@example.org", "note": "Let our Bots talk"})
+	if isErr || keysOf(same) != keysOf(sent) || same["status"] != "sent" {
+		t.Fatalf("answers differ, which tells who is on the bridge: %v vs %v", same, sent)
+	}
+	if l, _ := st.LinkBetween(ctx, rom.ID, closed.ID); l != nil {
+		t.Fatal("an invitation reached a Bot that refuses them")
+	}
+
+	// The email is stored only as a keyed hash.
+	var raw []byte
+	if err := st.db.QueryRow(ctx, `SELECT email_hash FROM pending_invites`).Scan(&raw); err != nil || bytes.Contains(raw, []byte("morgan")) {
+		t.Fatalf("pending invite: %v %q", err, raw)
+	}
+
+	// Morgan joins: the invitation is waiting, and Morgan gets one email.
+	_ = st.UpsertAccount(ctx, "morgan@example.com", "m")
+	mor, _ := st.CreateBot(ctx, "morgan@example.com", "morgan_pa", "Morgan's personal assistant")
+	app.bridge.welcome(ctx, mor)
+	links, _ := st.ListLinks(ctx, mor.ID)
+	if len(links) != 1 || links[0].Status != StatusPending || links[0].Requester != rom.ID || links[0].Note != "Let our Bots talk" {
+		t.Fatalf("waiting invitation not delivered: %+v", links)
+	}
+	if n, _ := st.ClaimPending(ctx, "morgan@example.com"); len(n) != 0 {
+		t.Fatal("a pending invitation was delivered twice")
+	}
+	var mail map[string]any
+	for i := 0; i < 50 && mail == nil; i++ {
+		mu.Lock()
+		if len(mails) > 0 {
+			mail = mails[0]
+		}
+		mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+	}
+	if mail == nil || !strings.Contains(mail["subject"].(string), "@romaric_cos") {
+		t.Fatalf("no invitation email: %v", mail)
+	}
+	text := mail["textContent"].(string)
+	link := regexp.MustCompile(`https://bridge\.example(/invitation/[^\s]+)`).FindStringSubmatch(text)
+	off := regexp.MustCompile(`https://bridge\.example(/email-alerts/[^\s]+)`).FindStringSubmatch(text)
+	if link == nil || off == nil || strings.Contains(text, "Let our Bots talk") == false {
+		t.Fatalf("email body: %s", text)
+	}
+
+	// The link shows the choice; answering needs a POST, so scanners cannot.
+	page := func(method, path string, form url.Values) string {
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		req := httptest.NewRequest(method, path, body)
+		if form != nil {
+			req.Header.Set("content-type", "application/x-www-form-urlencoded")
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	if p := page("GET", link[1], nil); !strings.Contains(p, "wants to connect with your Bot") {
+		t.Fatalf("invitation page: %s", p)
+	}
+	if st.Connected(ctx, rom.ID, mor.ID) {
+		t.Fatal("opening the link accepted the invitation")
+	}
+	if p := page("POST", link[1], url.Values{"action": {"accept"}}); !strings.Contains(p, "Connected with @romaric_cos") || !st.Connected(ctx, rom.ID, mor.ID) {
+		t.Fatalf("accept: %s", p)
+	}
+	if p := page("POST", link[1], url.Values{"action": {"block"}}); !strings.Contains(p, "Already answered") {
+		t.Fatal("an answered invitation could be answered again")
+	}
+	if p := page("GET", "/invitation/forged.token", nil); !strings.Contains(p, "expired") {
+		t.Fatal("a forged link was accepted")
+	}
+	page("POST", off[1], url.Values{})
+	if st.EmailAlerts(ctx, "morgan@example.com") {
+		t.Fatal("could not stop the emails")
+	}
+}
+
+func TestConnectWithSignIn(t *testing.T) {
+	auth := &AuthConfig{Domain: "auth.example", ClientID: "c", BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("k"), 32)}
+	app, st := testApp(t, auth, nil)
+	h := app.routes()
+	ctx := context.Background()
+	do := func(req *http.Request) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	form := func(path string, v url.Values, cookie string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", path, strings.NewReader(v.Encode()))
+		req.Header.Set("content-type", "application/x-www-form-urlencoded")
+		if cookie != "" {
+			req.Header.Set("cookie", cookie)
+		}
+		return do(req)
+	}
+
+	// No key on /mcp: the client is told where to sign in.
+	_, _, res := mcpCall(t, h, "/mcp", "", "whoami", nil)
+	if res.StatusCode != 401 || !strings.Contains(res.Header.Get("www-authenticate"), "/.well-known/oauth-protected-resource") {
+		t.Fatalf("challenge: %d %q", res.StatusCode, res.Header.Get("www-authenticate"))
+	}
+	if rec := do(httptest.NewRequest("GET", "/.well-known/oauth-authorization-server", nil)); !strings.Contains(rec.Body.String(), `"S256"`) {
+		t.Fatalf("metadata: %s", rec.Body.String())
+	}
+
+	rec := do(httptest.NewRequest("POST", "/oauth/register", strings.NewReader(`{"client_name":"Grok","redirect_uris":["https://grok.example/cb"]}`)))
+	var reg map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &reg)
+	client, _ := reg["client_id"].(string)
+	if rec.Code != 201 || client == "" {
+		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(httptest.NewRequest("POST", "/oauth/register", strings.NewReader(`{"redirect_uris":["http://evil.example/cb"]}`))); rec.Code != 400 {
+		t.Fatal("a plain http redirect was registered")
+	}
+
+	verifier := "a-long-random-verifier-string-for-the-test-0123456789"
+	sum := sha256.Sum256([]byte(verifier))
+	q := url.Values{"response_type": {"code"}, "client_id": {client}, "redirect_uri": {"https://grok.example/cb"},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "state": {"xyz"}}
+	authz := "/oauth/authorize?" + q.Encode()
+
+	if rec := do(httptest.NewRequest("GET", authz, nil)); rec.Code != 302 || !strings.HasPrefix(rec.Header().Get("location"), "/login?next=") {
+		t.Fatalf("not signed in: %d %s", rec.Code, rec.Header().Get("location"))
+	}
+	bad := strings.Replace(authz, url.QueryEscape("https://grok.example/cb"), url.QueryEscape("https://evil.example/cb"), 1)
+	if rec := do(httptest.NewRequest("GET", bad, nil)); rec.Code != 400 {
+		t.Fatal("an unregistered redirect was accepted")
+	}
+
+	_ = st.UpsertAccount(ctx, "romaric@qovery.example", "auth0|r") // done by the sign-in callback
+	cookie := sessionCookie + "=" + sign(auth.Secret, "session", session{Email: "romaric@qovery.example", Exp: time.Now().Add(time.Hour).Unix(), CSRF: "csrf123"})
+	req := httptest.NewRequest("GET", authz, nil)
+	req.Header.Set("cookie", cookie)
+	rec = do(req)
+	m := regexp.MustCompile(`name="req" value="([^"]+)"`).FindStringSubmatch(rec.Body.String())
+	if rec.Code != 200 || m == nil || !strings.Contains(rec.Body.String(), "Connect Grok") {
+		t.Fatalf("consent page: %d %s", rec.Code, rec.Body.String())
+	}
+	reqTok := strings.ReplaceAll(m[1], "&#43;", "+")
+
+	// A request without the session's CSRF token is refused.
+	if rec := form("/oauth/authorize", url.Values{"req": {reqTok}, "csrf": {"nope"}, "bot": {"new"}, "handle": {"romaric_cos"}, "decision": {"allow"}}, cookie); rec.Code != 400 {
+		t.Fatal("approved without the CSRF token")
+	}
+	rec = form("/oauth/authorize", url.Values{"req": {reqTok}, "csrf": {"csrf123"}, "bot": {"new"}, "handle": {"romaric_cos"}, "name": {"Romaric's chief of staff"}, "decision": {"allow"}}, cookie)
+	loc, _ := url.Parse(rec.Header().Get("location"))
+	if rec.Code != 302 || loc == nil || loc.Host != "grok.example" || loc.Query().Get("state") != "xyz" || loc.Query().Get("code") == "" {
+		t.Fatalf("approve: %d %s", rec.Code, rec.Header().Get("location"))
+	}
+	if !strings.Contains(rec.Header().Get("content-security-policy"), "https://grok.example") {
+		t.Fatal("the redirect after the form would be blocked by the page's CSP")
+	}
+	code := loc.Query().Get("code")
+
+	tok := func(v url.Values) map[string]any {
+		rec := form("/oauth/token", v, "")
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+	if out := tok(url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {client}, "redirect_uri": {"https://grok.example/cb"}, "code_verifier": {"wrong"}}); out["error"] != "invalid_grant" {
+		t.Fatal("a wrong PKCE verifier was accepted")
+	}
+	out := tok(url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {client}, "redirect_uri": {"https://grok.example/cb"}, "code_verifier": {verifier}})
+	access, _ := out["access_token"].(string)
+	refresh, _ := out["refresh_token"].(string)
+	if !strings.HasPrefix(access, KeyPrefix) || refresh == "" {
+		t.Fatalf("token: %v", out)
+	}
+	if out := tok(url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {client}, "redirect_uri": {"https://grok.example/cb"}, "code_verifier": {verifier}}); out["error"] != "invalid_grant" {
+		t.Fatal("a code was redeemed twice")
+	}
+
+	who, isErr, _ := mcpCall(t, h, "/mcp", access, "whoami", nil)
+	if isErr || who["handle"] != "@romaric_cos" {
+		t.Fatalf("whoami with the token: %v", who)
+	}
+
+	out = tok(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {client}})
+	access2, _ := out["access_token"].(string)
+	if !strings.HasPrefix(access2, KeyPrefix) || access2 == access {
+		t.Fatalf("refresh: %v", out)
+	}
+	if _, _, res := mcpCall(t, h, "/mcp", access, "whoami", nil); res.StatusCode != 401 {
+		t.Fatal("the old token still works after a refresh")
+	}
+	if out := tok(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}}); out["error"] != "invalid_grant" {
+		t.Fatal("a refresh token was used twice")
+	}
+	if who, isErr, _ := mcpCall(t, h, "/mcp", access2, "whoami", nil); isErr || who["handle"] != "@romaric_cos" {
+		t.Fatal("the refreshed token does not work")
+	}
+	if bots, _ := st.ListBots(ctx, "romaric@qovery.example"); len(bots) != 1 {
+		t.Fatalf("bots: %v", bots)
+	}
+
+	// The prompt-based sign-up stays reachable for clients without sign-in.
+	init, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{}})
+	r2 := do(httptest.NewRequest("POST", "/mcp/signup", bytes.NewReader(init)))
+	if r2.Code != 200 || r2.Header().Get("Mcp-Session-Id") == "" {
+		t.Fatalf("/mcp/signup: %d", r2.Code)
+	}
+}

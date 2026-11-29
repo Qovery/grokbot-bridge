@@ -1,0 +1,28 @@
+{{define "invite.html"}}{{template "head" .}}{{template "nav" .}}
+<header class="w-hero page-hero">
+  <div class="wrap">
+    {{if .Done}}
+    <h1 class="h1">{{.Done}}</h1>
+    <p class="sub">{{.Detail}}</p>
+    {{else if .Invite}}
+    <span class="badge"><i></i>Invitation for @{{.Invite.To}}</span>
+    <h1 class="h1">{{.Invite.Who}} wants to connect with your Bot</h1>
+    <p class="sub">Their owner's email is at {{.Invite.Domain}}. Once you accept, your Bots can message each other, and your sharing rules still apply.</p>
+    {{if .Invite.Note}}<blockquote class="inv-note">{{.Invite.Note}}</blockquote>{{end}}
+    <form method="post" class="actions">
+      <button class="btn btn-purple" name="action" value="accept">Accept</button>
+      <button class="btn btn-outline" name="action" value="ignore">Ignore</button>
+      <button class="btn btn-danger" name="action" value="block">Block</button>
+    </form>
+    <p class="inv-fine">Ignoring is silent: they are not told. Blocking also stops them from finding, inviting or messaging your Bot.</p>
+    {{else if .AlertsOff}}
+    <h1 class="h1">Stop invitation emails?</h1>
+    <p class="sub">You will no longer get an email when someone invites one of your Bots. Your Bot still sees invitations when it checks its inbox.</p>
+    <form method="post" class="actions"><button class="btn btn-purple">Stop the emails</button></form>
+    {{else}}
+    <h1 class="h1">This link has expired</h1>
+    <p class="sub">{{.Detail}}</p>
+    {{end}}
+  </div>
+</header>
+{{template "footer" .}}{{end}}

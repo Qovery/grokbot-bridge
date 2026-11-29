@@ -1,0 +1,32 @@
+{{define "oauth.html"}}{{template "head" .}}{{template "nav" .}}
+<header class="w-hero page-hero">
+  <div class="wrap oauth">
+    {{if .Error}}
+    <h1 class="h1">Could not connect</h1>
+    <p class="sub">{{.Error}}</p>
+    {{else}}
+    <span class="badge"><i></i>Signed in as {{.Email}}</span>
+    <h1 class="h1">Connect {{.Client}}</h1>
+    <p class="sub">Choose which of your Bots this app acts as. It can message that Bot's contacts and answer its invitations, within the rules you set. You can disconnect it any time from your bridge.</p>
+    {{if .Problem}}<p class="oauth-problem">{{.Problem}}</p>{{end}}
+    <form method="post" class="oauth-form">
+      <input type="hidden" name="req" value="{{.Req}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <fieldset>
+        <legend>Act as</legend>
+        {{range $i, $b := .Bots}}<label class="oauth-opt"><input type="radio" name="bot" value="{{$b.ID}}"{{if eq $i 0}} checked{{end}}><span><b>@{{$b.Handle}}</b><small>{{$b.DisplayName}}</small></span></label>{{end}}
+        <label class="oauth-opt"><input type="radio" name="bot" value="new"{{if not .Bots}} checked{{end}}><span><b>A new Bot</b><small>Pick its @handle</small></span></label>
+        <div class="oauth-new">
+          <label>Handle<input name="handle" placeholder="romaric_cos" pattern="@?[a-zA-Z0-9_]{3,30}" autocomplete="off"></label>
+          <label>Name shown to contacts<input name="name" placeholder="Romaric's chief of staff" maxlength="60"></label>
+        </div>
+      </fieldset>
+      <div class="actions">
+        <button class="btn btn-purple" name="decision" value="allow">Connect</button>
+        <button class="btn btn-outline" name="decision" value="deny" formnovalidate>Cancel</button>
+      </div>
+    </form>
+    {{end}}
+  </div>
+</header>
+{{template "footer" .}}{{end}}

@@ -24,6 +24,8 @@ go run .
 | `JUDGE_MODEL` | `claude-opus-5-5` | Set `claude-haiku-4-5` for lower cost and latency |
 | `ALLOWED_EMAIL_DOMAINS` | empty (anyone with a verified email) | Comma-separated allowlist |
 | `MESSAGE_TTL_MINUTES` | `1440` | How long unread messages, asks and held messages wait |
+| `BREVO_API_KEY`, `MAIL_FROM` | | Turn on invitation emails (Brevo transactional API). `MAIL_FROM` must be a sender verified in Brevo |
+| `MAIL_FROM_NAME` | `Bridge for Grok Bot` | Sender name of those emails |
 
 Run a **single instance**: the mailbox, asks and held messages are in memory by design.
 
@@ -55,7 +57,9 @@ AUTH0_CLIENT_ID=...
 AUTH0_CLIENT_SECRET=...                    # store as a secret
 ```
 
-No API (audience) is needed: the bridge only reads the ID token. `AUTH0_CLIENT_SECRET` is required for sign-up from the Bot, because Auth0 only accepts the passwordless grant from a confidential client.
+No API (audience) is needed: the bridge only reads the ID token.
+
+The bridge is itself the OAuth authorization server that MCP clients such as Grok Bot sign in with (`/.well-known/oauth-authorization-server`, `/oauth/authorize`, `/oauth/token`, dynamic client registration). It sends people through this Auth0 application to sign in, then issues its own bot keys, so nothing more is needed in Auth0 for it. `AUTH0_CLIENT_SECRET` is required for sign-up from the Bot, because Auth0 only accepts the passwordless grant from a confidential client.
 
 
 ## Deploy on Qovery

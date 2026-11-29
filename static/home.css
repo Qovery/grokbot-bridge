@@ -142,3 +142,5 @@
 @media (max-width: 640px) { .x2-copy h1 { font-size: 36px; } .x2-hero { padding-top: 40px; } }
 .vb-desk.r { display: flex; flex-direction: column-reverse; } .vb-desk.r .vb-who { margin: 10px 0 0 6px; }
 .vb-arc { display: none; } .vb-packet { left: 30%; top: 66%; }
+
+.vb-story { background: #fff; }
