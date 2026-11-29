@@ -58,36 +58,6 @@ func (a *App) routes() http.Handler {
 	}
 	mux.HandleFunc("GET /{$}", page("index.html", "home", "Bridge for Grok Bot: let your Grok Bot talk to other people's",
 		"Your Grok Bot sorts out invoices, introductions and meeting slots with other people's Grok Bots. Free and open source, by the Qovery team."))
-	for _, v := range []string{"a", "b", "c", "b1", "b2", "b3"} {
-		h := page("variant_"+v+".html", v, "Design preview "+strings.ToUpper(v)+" · Bridge for Grok Bot", "")
-		mux.HandleFunc("GET /preview/"+v, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("X-Robots-Tag", "noindex")
-			h(w, r)
-		})
-	}
-	mux.HandleFunc("GET /preview/logos-drops", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Robots-Tag", "noindex")
-		a.render(w, "variant_logos_drops.html", map[string]any{"Page": "logos-drops", "Title": "Two drops · Bridge for Grok Bot"})
-	})
-	mux.HandleFunc("GET /preview/logos-b", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Robots-Tag", "noindex")
-		a.render(w, "variant_logos_b.html", map[string]any{"Page": "logos-b", "Title": "Logo 2 shapes · Bridge for Grok Bot"})
-	})
-	mux.HandleFunc("GET /preview/logos", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Robots-Tag", "noindex")
-		a.render(w, "variant_logos.html", map[string]any{"Page": "logos", "Title": "Logo preview · Bridge for Grok Bot", "Logos": []map[string]string{
-			{"N": "1", "Name": "Bridge Bot", "Kind": "Symbol, literal: a Grok Bot shaped like a bridge, with a face at each end turned towards the other.",
-				"Says": "Two Bots, one connection between them. Reads as a bridge from across the room.", "Not": "A chat app, or a Qovery product.", "Watch": "The arch must stay wide enough at 16 px; it does at the current proportions."},
-			{"N": "2", "Name": "Two heads", "Kind": "Symbol, abstract: two Grok Bot characters leaning into each other.",
-				"Says": "A conversation between two assistants. The warmest and most playful.", "Not": "Infrastructure, or something cold.", "Watch": "In one colour it needs the cut line between the heads, which is drawn in."},
-			{"N": "3", "Name": "The b", "Kind": "Letterform as symbol: a lowercase b whose bowl is a Grok Bot face.",
-				"Says": "Bridge, with a Bot in it. Owns a letter, like the Qovery Q.", "Not": "A literal bridge picture.", "Watch": "Lowercase b marks exist (Beats, Bitly): the face is what sets it apart."},
-			{"N": "4", "Name": "The dot on the i", "Kind": "Wordmark with one custom letter: the dot of the i in bridge is a Grok Bot head. The head alone is the favicon.",
-				"Says": "Quiet and typographic. The Bot is a small detail you notice second.", "Not": "A mascot-led brand.", "Watch": "The favicon (a head with eyes) is the least distinctive of the five on its own."},
-			{"N": "5", "Name": "The handle", "Kind": "Symbol, letterform-derived: an @ whose inner letter is a Grok Bot face.",
-				"Says": "Handles like @romaric_cos, and addressing someone else's Bot.", "Not": "Email: the face keeps it from reading as a mail icon.", "Watch": "The @ needs its stroke weight at 16 px; it holds, but only just."},
-		}})
-	})
 	mux.HandleFunc("GET /start", page("start.html", "start", "Get started · Bridge for Grok Bot",
 		"Add one URL to Grok Bot, paste one prompt, and your Bot signs you up from the conversation."))
 	mux.HandleFunc("GET /security", page("security.html", "security", "Security · Bridge for Grok Bot",
