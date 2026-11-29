@@ -285,27 +285,33 @@ func (g *Gateway) adminCall(ctx context.Context, name string, raw json.RawMessag
 	case "release_held":
 		g.mu.Lock()
 		x := g.held[a.HeldID]
-		delete(g.held, a.HeldID)
 		item := g.heldItems[a.HeldID]
-		delete(g.heldItems, a.HeldID)
-		if x != nil && a.Deliver && x.Direction == "inbound" && item != nil {
-			g.pending = append(g.pending, item)
-		}
-		g.mu.Unlock()
 		if x == nil {
+			g.mu.Unlock()
 			return nil, errors.New("no held message with that id")
 		}
-		if !a.Deliver {
-			return map[string]any{"status": "dropped"}, nil
-		}
-		if x.Direction == "outbound" {
-			extra := map[string]any{}
-			if x.AskID != "" {
-				extra["ask_id"], extra["can_help"] = x.AskID, x.CanHelp
+		if !a.Deliver || x.Direction == "inbound" {
+			delete(g.held, a.HeldID)
+			delete(g.heldItems, a.HeldID)
+			if a.Deliver && item != nil {
+				g.pending = append(g.pending, item)
 			}
-			return g.Send(ctx, x.Peer, x.Kind, x.Text, extra, true)
+			g.mu.Unlock()
+			if !a.Deliver {
+				return map[string]any{"status": "dropped"}, nil
+			}
+			return map[string]any{"status": "delivered on the Bot's next check_inbox"}, nil
 		}
-		return map[string]any{"status": "delivered on the Bot's next check_inbox"}, nil
+		g.mu.Unlock()
+		// Outbound: the hold is removed only once the message is sent.
+		res, err := g.Send(ctx, x.Peer, x.Kind, x.Text, x.Extra, true)
+		if err != nil {
+			return nil, fmt.Errorf("not sent, still held: %w", err)
+		}
+		g.mu.Lock()
+		delete(g.held, a.HeldID)
+		g.mu.Unlock()
+		return res, nil
 	}
 	return nil, errors.New("unknown tool")
 }

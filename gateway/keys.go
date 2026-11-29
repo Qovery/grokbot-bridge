@@ -18,6 +18,8 @@ const (
 	spkKeepFor     = 30 * 24 * time.Hour
 	opkBatch       = 50
 	opkLowWater    = 20
+	// maxOPKsAtBridge mirrors the bridge's per-Bot cap.
+	maxOPKsAtBridge = 200
 )
 
 type storedSPK struct {
@@ -122,15 +124,30 @@ func (k *Keys) ForgetOPK(ctx context.Context, id uint32) {
 	_ = k.st.DeleteSecret(ctx, fmt.Sprintf("opk:%d", id))
 }
 
-// Publish uploads the public identity, the current signed prekey (rotating
-// it when due) and n new one-time prekeys.
-func (k *Keys) Publish(ctx context.Context, n int) error {
+// Publish uploads the public identity and the current signed prekey
+// (rotating it when due), then tops up one-time prekeys only if the
+// bridge's stock is low: restarts never pile up unused prekeys.
+func (k *Keys) Publish(ctx context.Context) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	spk, err := k.currentSPK(ctx)
 	if err != nil {
 		return err
 	}
+	pub, err := k.id.Public()
+	if err != nil {
+		return err
+	}
+	body := map[string]any{"identity": pub, "spk_id": spk.SPK.ID, "spk": spk.SPK.Pub, "spk_sig": spk.SPK.Sig}
+	out, err := k.br.Relay(ctx, "POST", "keys", body)
+	if err != nil {
+		return err
+	}
+	stored, _ := out["opks_stored"].(float64)
+	if int(stored) >= opkLowWater {
+		return nil
+	}
+	n := min(opkBatch, maxOPKsAtBridge-int(stored))
 	var next uint32
 	if _, err := k.st.GetSecret(ctx, "opk_next", &next); err != nil {
 		return err
@@ -150,10 +167,7 @@ func (k *Keys) Publish(ctx context.Context, n int) error {
 	if err := k.st.PutSecret(ctx, "opk_next", next); err != nil {
 		return err
 	}
-	pub, err := k.id.Public()
-	if err != nil {
-		return err
-	}
-	_, err = k.br.Relay(ctx, "POST", "keys", map[string]any{"identity": pub, "spk_id": spk.SPK.ID, "spk": spk.SPK.Pub, "spk_sig": spk.SPK.Sig, "opks": opks})
+	body["opks"] = opks
+	_, err = k.br.Relay(ctx, "POST", "keys", body)
 	return err
 }

@@ -4,9 +4,13 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/Qovery/grokbot-bridge/e2e"
@@ -24,19 +28,19 @@ CREATE TABLE IF NOT EXISTS gw_secrets (
   value BYTEA NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS gw_peers (
-  handle TEXT PRIMARY KEY,
-  identity JSONB NOT NULL,
-  session BYTEA,
-  verified BOOLEAN NOT NULL DEFAULT false,
-  pending_identity JSONB,
+-- One row per contact. The key is an HMAC of the handle and the data is
+-- sealed, so a copy of the database does not reveal who the Bot talks to.
+CREATE TABLE IF NOT EXISTS gw_contacts (
+  key BYTEA PRIMARY KEY,
+  data BYTEA NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 `
 
 type Store struct {
-	db   *pgxpool.Pool
-	aead cipher.AEAD
+	db     *pgxpool.Pool
+	aead   cipher.AEAD
+	macKey []byte // keys the contact index
 }
 
 func OpenStore(ctx context.Context, url string, masterKey []byte) (*Store, error) {
@@ -58,7 +62,9 @@ func OpenStore(ctx context.Context, url string, masterKey []byte) (*Store, error
 	if _, err := db.Exec(ctx, schema); err != nil {
 		return nil, err
 	}
-	return &Store{db: db, aead: g}, nil
+	m := hmac.New(sha256.New, masterKey)
+	m.Write([]byte("BridgeForGrokBot-gateway-contact-index"))
+	return &Store{db: db, aead: g, macKey: m.Sum(nil)}, nil
 }
 
 // seal binds each value to its name, so a ciphertext cannot be moved to
@@ -126,64 +132,81 @@ func (s *Store) SecretsOlderThan(ctx context.Context, prefix string, t time.Time
 // Peer is what the gateway remembers about a contact: the identity it pinned
 // at first contact, the session, and whether a human compared safety numbers.
 type Peer struct {
-	Handle   string
-	Identity e2e.PublicIdentity
-	Session  *e2e.Session
-	Verified bool
-	Pending  *e2e.PublicIdentity // a different identity the bridge served, awaiting a human
+	Handle   string              `json:"handle"`
+	Identity e2e.PublicIdentity  `json:"identity"`
+	Session  *e2e.Session        `json:"session,omitempty"`
+	Verified bool                `json:"verified"`
+	Pending  *e2e.PublicIdentity `json:"pending,omitempty"` // a different identity the bridge served, awaiting a human
+}
+
+func (s *Store) contactKey(handle string) []byte {
+	m := hmac.New(sha256.New, s.macKey)
+	m.Write([]byte(handle))
+	return m.Sum(nil)
 }
 
 func (s *Store) GetPeer(ctx context.Context, handle string) (*Peer, error) {
-	p := &Peer{Handle: handle}
-	var sess []byte
-	var pending *e2e.PublicIdentity
-	err := s.db.QueryRow(ctx, `SELECT identity, session, verified, pending_identity FROM gw_peers WHERE handle = $1`, handle).
-		Scan(&p.Identity, &sess, &p.Verified, &pending)
+	key := s.contactKey(handle)
+	var data []byte
+	err := s.db.QueryRow(ctx, `SELECT data FROM gw_contacts WHERE key = $1`, key).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	p.Pending = pending
-	if sess != nil {
-		p.Session = &e2e.Session{}
-		if err := s.open("session:"+handle, sess, p.Session); err != nil {
-			return nil, err
-		}
+	var p Peer
+	if err := s.open("contact:"+hex.EncodeToString(key), data, &p); err != nil {
+		return nil, err
 	}
-	return p, nil
+	return &p, nil
 }
 
 func (s *Store) SavePeer(ctx context.Context, p *Peer) error {
-	var sess []byte
-	if p.Session != nil {
-		var err error
-		if sess, err = s.seal("session:"+p.Handle, p.Session); err != nil {
-			return err
-		}
+	key := s.contactKey(p.Handle)
+	data, err := s.seal("contact:"+hex.EncodeToString(key), p)
+	if err != nil {
+		return err
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO gw_peers (handle, identity, session, verified, pending_identity, updated_at) VALUES ($1, $2, $3, $4, $5, now())
-		ON CONFLICT (handle) DO UPDATE SET identity = $2, session = $3, verified = $4, pending_identity = $5, updated_at = now()`,
-		p.Handle, p.Identity, sess, p.Verified, p.Pending)
+	_, err = s.db.Exec(ctx, `INSERT INTO gw_contacts (key, data, updated_at) VALUES ($1, $2, now())
+		ON CONFLICT (key) DO UPDATE SET data = $2, updated_at = now()`, key, data)
 	return err
 }
 
 func (s *Store) ListPeers(ctx context.Context) ([]Peer, error) {
-	rows, err := s.db.Query(ctx, `SELECT handle, identity, verified, pending_identity FROM gw_peers ORDER BY handle`)
+	rows, err := s.db.Query(ctx, `SELECT key, data FROM gw_contacts`)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Peer, error) {
+	defer rows.Close()
+	var out []Peer
+	for rows.Next() {
+		var key, data []byte
+		if err := rows.Scan(&key, &data); err != nil {
+			return nil, err
+		}
 		var p Peer
-		var pending *e2e.PublicIdentity
-		err := r.Scan(&p.Handle, &p.Identity, &p.Verified, &pending)
-		p.Pending = pending
-		return p, err
-	})
+		if err := s.open("contact:"+hex.EncodeToString(key), data, &p); err != nil {
+			return nil, err
+		}
+		p.Session = nil
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Handle < out[j].Handle })
+	return out, rows.Err()
 }
 
 // Reset deletes everything: for tests, and for an owner starting over.
 func (s *Store) Reset(ctx context.Context) {
-	_, _ = s.db.Exec(ctx, `TRUNCATE gw_secrets, gw_peers`)
+	_, _ = s.db.Exec(ctx, `TRUNCATE gw_secrets, gw_contacts`)
+}
+
+// Raw runs a read-only query returning one text column; tests use it to
+// check what a database dump would show.
+func (s *Store) Raw(ctx context.Context, q string) ([]string, error) {
+	rows, err := s.db.Query(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }

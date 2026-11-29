@@ -64,7 +64,7 @@ func main() {
 			}
 		}
 	}()
-	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: g.Handler(), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 70 * time.Second}
+	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: g.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 70 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

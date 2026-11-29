@@ -28,8 +28,7 @@ var ErrKeyChanged = errors.New("the safety number with this contact changed: mes
 
 type held struct {
 	ID, Direction, Peer, Kind, Text string
-	AskID                           string
-	CanHelp                         bool
+	Extra                           map[string]any // reply_to, expects_reply, ask_id, can_help
 	Verdict                         guard.Verdict
 	At                              time.Time
 }
@@ -84,7 +83,7 @@ func New(ctx context.Context, c Config) (*Gateway, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach the bridge with the bot key: %w", err)
 	}
-	if err := keys.Publish(ctx, opkBatch); err != nil {
+	if err := keys.Publish(ctx); err != nil {
 		return nil, fmt.Errorf("cannot publish keys: %w", err)
 	}
 	rules := c.SharingRules
@@ -111,7 +110,7 @@ func (g *Gateway) Handler() http.Handler {
 func (g *Gateway) Handle() string { return g.handle }
 
 // RotateKeys publishes keys again, rotating the signed prekey when due.
-func (g *Gateway) RotateKeys(ctx context.Context) error { return g.keys.Publish(ctx, 0) }
+func (g *Gateway) RotateKeys(ctx context.Context) error { return g.keys.Publish(ctx) }
 
 type askRef struct {
 	From    string
@@ -133,6 +132,13 @@ func (g *Gateway) session(ctx context.Context, handle string) (*Peer, bool, erro
 		return nil, false, err
 	}
 	if dir["private"] != true {
+		// A contact this gateway already pinned does not silently become a
+		// plaintext contact because the bridge says so.
+		if known, err := g.st.GetPeer(ctx, handle); err != nil {
+			return nil, false, err
+		} else if known != nil {
+			return nil, true, errors.New("this contact used end-to-end encryption before, and the bridge now says it has no gateway: refusing to fall back to plaintext. Check with the contact by another channel")
+		}
 		return nil, false, nil
 	}
 	served, err := bundleFrom(dir)
@@ -192,11 +198,7 @@ func (g *Gateway) Send(ctx context.Context, to, kind, text string, extra map[str
 	text, _ = guard.Sanitize(text)
 	if !skipJudge && g.judgeMode == "hold" && g.judge.Enabled() {
 		if v := g.judge.Outbound(ctx, g.rules, "", text); v.Verdict != "allow" {
-			h := &held{ID: newID("held_"), Direction: "outbound", Peer: to, Kind: kind, Text: text, Verdict: v, At: time.Now()}
-			if extra != nil {
-				h.AskID, _ = extra["ask_id"].(string)
-				h.CanHelp, _ = extra["can_help"].(bool)
-			}
+			h := &held{ID: newID("held_"), Direction: "outbound", Peer: to, Kind: kind, Text: text, Extra: extra, Verdict: v, At: time.Now()}
 			g.mu.Lock()
 			g.held[h.ID] = h
 			g.mu.Unlock()
@@ -215,6 +217,11 @@ func (g *Gateway) Send(ctx context.Context, to, kind, text string, extra map[str
 			return nil, fmt.Errorf("@%s runs no gateway, so this message could not be end-to-end encrypted; your human has not allowed plaintext to such contacts (ALLOW_PLAINTEXT_TO_HOSTED)", strings.TrimPrefix(to, "@"))
 		}
 		args := map[string]any{"to": to, "text": text}
+		for _, k := range []string{"reply_to", "expects_reply"} {
+			if v, ok := extra[k]; ok {
+				args[k] = v
+			}
+		}
 		if kind == "answer" {
 			return g.br.CallTool(ctx, "answer_network", map[string]any{"ask_id": extra["ask_id"], "can_help": extra["can_help"], "text": text})
 		}
@@ -250,12 +257,15 @@ func (g *Gateway) Inbox(ctx context.Context, wait int) ([]map[string]any, error)
 		return nil, err
 	}
 	if left, ok := out["opks_left"].(float64); ok && left < opkLowWater {
-		go func() { _ = g.keys.Publish(context.Background(), opkBatch) }()
+		go func() { _ = g.keys.Publish(context.Background()) }()
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	items := append([]map[string]any{}, g.pending...)
 	g.pending = nil
+	for _, it := range items { // released by a human: the Bot may answer released asks
+		g.rememberAsk(it, it["end_to_end_encrypted"] == true)
+	}
 	raw, _ := out["items"].([]any)
 	for _, r := range raw {
 		it, _ := r.(map[string]any)
@@ -270,8 +280,10 @@ func (g *Gateway) Inbox(ctx context.Context, wait int) ([]map[string]any, error)
 			// From a Hosted Bot: the bridge could read it, and already scanned it.
 			it["end_to_end_encrypted"] = false
 			it["warning"] = "Sent by a Bot without a gateway: this message was not end-to-end encrypted and the bridge could read it."
-			if text, ok := it["untrusted_content"].(string); ok {
-				g.judgeInbound(ctx, it, text)
+			if text, ok := it["untrusted_content"].(string); ok && g.judgeInbound(ctx, it, text) {
+				items = append(items, map[string]any{"kind": "notice", "from": "your gateway",
+					"text": fmt.Sprintf("A message from %v was held by your gateway's judge. Your human can release or drop it with the admin token.", it["from_verified"])})
+				continue
 			}
 			g.rememberAsk(it, false)
 			items = append(items, it)
@@ -383,7 +395,6 @@ func (g *Gateway) judgeInbound(ctx context.Context, it map[string]any, text stri
 		for k, val := range it {
 			cp[k] = val
 		}
-		h.AskID, _ = it["ask_id"].(string)
 		g.heldItems[h.ID] = cp
 		return true
 	}
@@ -410,7 +421,7 @@ func (g *Gateway) AskNetwork(ctx context.Context, question, mode string) (map[st
 		return nil, err
 	}
 	askID, _ := out["ask_id"].(string)
-	sent, skipped, failed := 0, 0, 0
+	sent, heldN, skipped, failed := 0, 0, 0, 0
 	recips, _ := out["recipients"].([]any)
 	for _, r := range recips {
 		m, _ := r.(map[string]any)
@@ -418,13 +429,17 @@ func (g *Gateway) AskNetwork(ctx context.Context, question, mode string) (map[st
 			skipped++
 			continue
 		}
-		if _, err := g.Send(ctx, fmt.Sprint(m["handle"]), "ask", question, map[string]any{"ask_id": askID}, false); err != nil {
+		res, err := g.Send(ctx, fmt.Sprint(m["handle"]), "ask", question, map[string]any{"ask_id": askID}, false)
+		switch {
+		case err != nil:
 			failed++
-		} else {
+		case res["status"] == "held_for_your_human":
+			heldN++
+		default:
 			sent++
 		}
 	}
-	return map[string]any{"ask_id": askID, "mode": mode, "sent_encrypted": sent, "skipped_without_gateway": skipped, "failed": failed,
+	return map[string]any{"ask_id": askID, "mode": mode, "sent_encrypted": sent, "held_for_your_human": heldN, "skipped_without_gateway": skipped, "failed": failed,
 		"note": "Asks are encrypted separately for each contact that runs a gateway. Contacts without one are skipped, because they could not receive it end-to-end encrypted."}, nil
 }
 
