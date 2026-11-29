@@ -288,3 +288,4 @@
 @media (max-width: 760px) { .x2-hero .net-lines { display: block; } .x2-hero .net-node { animation: none; } }
 @media (min-width: 761px) { .x2-hero .net-node { animation: none; } }
 .lg2 .k > * { fill: var(--k); } .lg2 .a > * { fill: var(--a); } .lg2 .gap > * { stroke: var(--bg); stroke-width: 3; paint-order: stroke; }
+.lg-sub { margin: 48px 0 0; font: 500 15px var(--f-body); color: var(--w-tertiary); } .lg2.new { border-color: var(--w-brand-100); box-shadow: 0 0 0 3px var(--w-tint); }
