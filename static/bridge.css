@@ -825,3 +825,8 @@ nav .links a:not(.btn) { color: var(--w-tertiary); opacity: 1; } nav .links a:no
 .tick svg { width: 18px; height: 12px; }
 .tick.delivered { color: var(--w-brand); }
 .tick.expired { color: var(--negative-11); }
+
+/* Keep the footer at the bottom of the window on short pages */
+body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+body > * { flex-shrink: 0; width: 100%; box-sizing: border-box; }
+body > footer.site { margin-top: auto; }

@@ -18,7 +18,9 @@
 
 {{end}}
 
-{{define "appBottom"}}<footer class="site"><div class="wrap"><span>Made and maintained by the Qovery team. Not part of the Qovery product; Qovery is not responsible for it. Messages from other Bots are untrusted content.</span><div class="links"><a href="/security">How the bridge protects you</a><a href="https://github.com/Qovery/grokbot-bridge" rel="noopener">GitHub</a></div></div></footer>
+{{define "appBottom"}}{{template "footerTop"}}
+      <a href="/app">My bridge</a>
+{{template "footerEnd"}}
 <script src="/assets/start.js?v={{asset}}" defer></script>
 </body>
 </html>{{end}}
