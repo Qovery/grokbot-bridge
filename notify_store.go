@@ -16,6 +16,7 @@ import (
 type NotifyCfg struct {
 	URL, Email, Error  string
 	Secret             []byte // decrypted; nil when unset
+	Auth               string // signature | bearer
 	Off                bool   // turned off after failing for a day
 	OKAt, FailingSince *time.Time
 	HasSecret          bool
@@ -62,8 +63,8 @@ func (s *Store) unseal(sealed []byte) ([]byte, error) {
 func (s *Store) NotifyConfig(ctx context.Context, bot string) (*NotifyCfg, error) {
 	c := &NotifyCfg{}
 	var sealed []byte
-	err := s.db.QueryRow(ctx, `SELECT notify_url, notify_secret, notify_email, notify_off, notify_ok_at, notify_failing_since, notify_error FROM bots WHERE id = $1`, bot).
-		Scan(&c.URL, &sealed, &c.Email, &c.Off, &c.OKAt, &c.FailingSince, &c.Error)
+	err := s.db.QueryRow(ctx, `SELECT notify_url, notify_secret, notify_auth, notify_email, notify_off, notify_ok_at, notify_failing_since, notify_error FROM bots WHERE id = $1`, bot).
+		Scan(&c.URL, &sealed, &c.Auth, &c.Email, &c.Off, &c.OKAt, &c.FailingSince, &c.Error)
 	if err != nil {
 		return nil, err
 	}
@@ -74,14 +75,16 @@ func (s *Store) NotifyConfig(ctx context.Context, bot string) (*NotifyCfg, error
 	return c, nil
 }
 
-// SetNotify saves a Bot's webhook and email. A nil secret keeps the current one.
-func (s *Store) SetNotify(ctx context.Context, bot, url string, secret []byte, email string) error {
+// SetNotify saves a Bot's webhook and email. A nil key keeps the current one.
+func (s *Store) SetNotify(ctx context.Context, bot, url string, key *webhookKey, email string) error {
 	var sealed []byte
-	if secret != nil {
-		sealed = s.seal(secret)
+	auth := ""
+	if key != nil {
+		sealed, auth = s.seal(key.Key), key.Auth
 	}
 	_, err := s.db.Exec(ctx, `UPDATE bots SET notify_url = $2, notify_secret = CASE WHEN $2 = '' THEN NULL WHEN $3::bytea IS NULL THEN notify_secret ELSE $3 END,
-		notify_email = $4, notify_off = false, notify_failing_since = NULL, notify_error = '' WHERE id = $1`, bot, url, sealed, strings.ToLower(strings.TrimSpace(email)))
+		notify_auth = CASE WHEN $5 = '' THEN notify_auth ELSE $5 END,
+		notify_email = $4, notify_off = false, notify_failing_since = NULL, notify_error = '' WHERE id = $1`, bot, url, sealed, strings.ToLower(strings.TrimSpace(email)), auth)
 	return err
 }
 

@@ -190,6 +190,8 @@ ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_ok_at TIMESTAMPTZ;
 ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_failing_since TIMESTAMPTZ;
 ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_error TEXT NOT NULL DEFAULT '';
 ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_tip_at TIMESTAMPTZ;
+-- How the webhook authenticates: a Standard Webhooks signature, or a bearer key in the Authorization header (Grok Bot and Cursor routines).
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_auth TEXT NOT NULL DEFAULT 'signature';
 `
 
 type Store struct {

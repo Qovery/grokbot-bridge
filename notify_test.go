@@ -21,11 +21,21 @@ func TestWebhookSignatureMatchesStandardWebhooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := webhookSignature(secret, "msg_p5jXN8AQM9LWM0D4loKWxJek", "1614265330", []byte(`{"test": 2432232314}`))
+	if secret.Auth != "signature" {
+		t.Fatal(secret.Auth)
+	}
+	got := webhookSignature(secret.Key, "msg_p5jXN8AQM9LWM0D4loKWxJek", "1614265330", []byte(`{"test": 2432232314}`))
 	if got != "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=" {
 		t.Fatalf("got %s", got)
 	}
-	for _, bad := range []string{"", "whsec_", "not base64 !!", "whsec_c2hvcnQ="} {
+	// Grok Bot routines take a bearer key, pasted alone or as the whole header line.
+	for _, in := range []string{"Authorization: Bearer crsr_abcdefghijklmnop1234", "authorization:bearer crsr_abcdefghijklmnop1234", "Bearer crsr_abcdefghijklmnop1234", "  crsr_abcdefghijklmnop1234\n"} {
+		k, err := parseWebhookSecret(in)
+		if err != nil || k.Auth != "bearer" || string(k.Key) != "crsr_abcdefghijklmnop1234" {
+			t.Errorf("%q: %+v %v", in, k, err)
+		}
+	}
+	for _, bad := range []string{"", "whsec_", "not base64 !!", "whsec_c2hvcnQ=", "short", "Authorization: Bearer two words here x"} {
 		if _, err := parseWebhookSecret(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -131,7 +141,7 @@ func TestInstantDelivery(t *testing.T) {
 	if f := flash(post("/app/notify", url.Values{"url": {"http://hooks.example.com/x"}, "secret": {"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"}})); !strings.Contains(f, "https://") {
 		t.Fatalf("http accepted: %q", f)
 	}
-	if f := flash(post("/app/notify", url.Values{"url": {srv.URL + "/hook"}, "secret": {"hunter2"}})); !strings.Contains(f, "signing secret") {
+	if f := flash(post("/app/notify", url.Values{"url": {srv.URL + "/hook"}, "secret": {"hunter2"}})); !strings.Contains(f, "auth header") {
 		t.Fatalf("bad secret accepted: %q", f)
 	}
 	secret := "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
@@ -148,7 +158,7 @@ func TestInstantDelivery(t *testing.T) {
 	}
 	var sealed []byte
 	_ = st.db.QueryRow(ctx, `SELECT notify_secret FROM bots WHERE id = $1`, rom.ID).Scan(&sealed)
-	if raw, _ := parseWebhookSecret(secret); bytes.Contains(sealed, raw) {
+	if raw, _ := parseWebhookSecret(secret); bytes.Contains(sealed, raw.Key) {
 		t.Fatal("the signing secret is stored in clear")
 	}
 
@@ -170,7 +180,7 @@ func TestInstantDelivery(t *testing.T) {
 	r, body := hook.reqs[1], hook.body[1]
 	hook.mu.Unlock()
 	raw, _ := parseWebhookSecret(secret)
-	if r.Header.Get("webhook-signature") != webhookSignature(raw, r.Header.Get("webhook-id"), r.Header.Get("webhook-timestamp"), body) {
+	if r.Header.Get("webhook-signature") != webhookSignature(raw.Key, r.Header.Get("webhook-id"), r.Header.Get("webhook-timestamp"), body) {
 		t.Fatal("bad signature")
 	}
 	var ping struct {
@@ -265,7 +275,7 @@ func TestInstantDeliveryFromTheBot(t *testing.T) {
 	}
 
 	steps, isErr, _ := mcpCall(t, h, "/mcp", romKey, "instant_delivery", map[string]any{"action": "start"})
-	if isErr || !strings.Contains(steps["step_1"].(string), "webhook trigger") || !strings.Contains(steps["if_you_cannot_read_the_secret"].(string), "https://bridge.example/app/bots/romaric_cos#instant") {
+	if isErr || !strings.Contains(steps["step_1"].(string), "webhook trigger") || !strings.Contains(steps["step_2"].(string), "https://bridge.example/app/bots/romaric_cos#instant") {
 		t.Fatalf("start: %v", steps)
 	}
 	if out, isErr, _ := mcpCall(t, h, "/mcp", romKey, "instant_delivery", map[string]any{"action": "save", "url": srv.URL, "secret": "nope"}); !isErr || !strings.Contains(out["error"].(string), "#instant") {
@@ -281,5 +291,44 @@ func TestInstantDeliveryFromTheBot(t *testing.T) {
 	}
 	if out, _, _ := mcpCall(t, h, "/mcp", romKey, "instant_delivery", map[string]any{"action": "off"}); out["status"] != "off" {
 		t.Fatalf("off: %v", out)
+	}
+}
+
+// Grok Bot routines (Cursor automations) authenticate with a bearer key and
+// hand the body's "context" to the Bot.
+func TestInstantDeliveryWithABearerKey(t *testing.T) {
+	auth := &AuthConfig{BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("b"), 32)}
+	app, st := testApp(t, auth, nil)
+	hook := &hookRecorder{}
+	srv := httptest.NewTLSServer(hook)
+	defer srv.Close()
+	n := app.bridge.notifier
+	n.client, n.allowPrivate, n.window = srv.Client(), true, 40*time.Millisecond
+	h := app.routes()
+	ctx := context.Background()
+	_ = st.UpsertAccount(ctx, "romaric@qovery.example", "r")
+	_ = st.UpsertAccount(ctx, "morgan@example.com", "m")
+	rom, _ := st.CreateBot(ctx, "romaric@qovery.example", "romaric_cos", "")
+	mor, _ := st.CreateBot(ctx, "morgan@example.com", "morgan_pa", "")
+	l, _ := st.Invite(ctx, mor.ID, rom, "", "invitation", false)
+	_, _ = st.Decide(ctx, rom.ID, l.ID, true, "test")
+	morKey, _ := st.CreateKey(ctx, mor.Owner, mor.ID, "test", 30)
+	key, _ := parseWebhookSecret("Authorization: Bearer crsr_0123456789abcdef0123")
+	_ = st.SetNotify(ctx, rom.ID, srv.URL+"/automations/webhook/x", key, "")
+
+	mcpCall(t, h, "/mcp", morKey, "send_message", map[string]any{"to": "@romaric_cos", "text": "Private stuff"})
+	mcpCall(t, h, "/mcp", morKey, "send_message", map[string]any{"to": "@romaric_cos", "text": "More"})
+	hook.wait(t, 1)
+	hook.mu.Lock()
+	r, body := hook.reqs[0], hook.body[0]
+	hook.mu.Unlock()
+	if r.Header.Get("authorization") != "Bearer crsr_0123456789abcdef0123" || r.Header.Get("webhook-signature") != "" {
+		t.Fatalf("headers: %v", r.Header)
+	}
+	var ping map[string]any
+	_ = json.Unmarshal(body, &ping)
+	c, _ := ping["context"].(string)
+	if !strings.Contains(c, "2 messages from @morgan_pa") || !strings.Contains(c, "check_inbox") || strings.Contains(string(body), "Private stuff") {
+		t.Fatalf("context: %s", body)
 	}
 }

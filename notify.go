@@ -145,12 +145,38 @@ func (n *Notifier) flush(botID string) {
 }
 
 func (n *Notifier) payload(bot *Bot, typ string, events []notifyEvent) []byte {
+	instruction := "New items in your Bridge for Grok Bot inbox. Call check_inbox on the Bridge for Grok Bot connector to read them, then tell your human only what needs them. This ping carries no message content."
+	var parts []string
+	for _, e := range events {
+		p := fmt.Sprintf("%d %s", e.Count, plural2(e.Kind, e.Count))
+		if e.From != "" {
+			p += " from " + e.From
+		}
+		parts = append(parts, p)
+	}
+	// context is what Grok Bot (and Cursor) routines hand to the Bot with the
+	// routine's own instruction.
+	context := "Bridge for Grok Bot, for @" + bot.Handle + ": " + strings.Join(parts, ", ") + ". " + instruction
+	if typ == "bridge.test" {
+		context = "Bridge for Grok Bot test ping for @" + bot.Handle + ": instant delivery works. Nothing to read; reply to your human that the bridge can now wake you."
+	}
 	body, _ := json.Marshal(map[string]any{
-		"type": typ, "bot": "@" + bot.Handle, "events": events, "waiting": n.b.mail.Pending(bot.ID),
-		"instruction": "New items in your Bridge for Grok Bot inbox. Call check_inbox on the Bridge for Grok Bot connector to read them, then tell your human only what needs them. This ping carries no message content.",
+		"context": context,
+		"type":    typ, "bot": "@" + bot.Handle, "events": events, "waiting": n.b.mail.Pending(bot.ID),
+		"instruction": instruction,
 		"sent_at":     time.Now().UTC().Format(time.RFC3339),
 	})
 	return body
+}
+
+func plural2(kind string, n int) string {
+	if n == 1 {
+		return kind
+	}
+	if kind == "test" {
+		return kind
+	}
+	return kind + "s"
 }
 
 // deliver posts a ping, retrying on failure, and records the outcome.
@@ -189,7 +215,11 @@ func (n *Notifier) post(ctx context.Context, cfg *NotifyCfg, id string, body []b
 	req.Header.Set("user-agent", "BridgeForGrokBot/1 (+https://github.com/Qovery/grokbot-bridge)")
 	req.Header.Set("webhook-id", id)
 	req.Header.Set("webhook-timestamp", ts)
-	req.Header.Set("webhook-signature", webhookSignature(cfg.Secret, id, ts, body))
+	if cfg.Auth == "bearer" {
+		req.Header.Set("authorization", "Bearer "+string(cfg.Secret))
+	} else {
+		req.Header.Set("webhook-signature", webhookSignature(cfg.Secret, id, ts, body))
+	}
 	res, err := n.client.Do(req)
 	if err != nil {
 		return 0, err
@@ -258,18 +288,37 @@ func (n *Notifier) email(bot *Bot, to string, events []notifyEvent) {
 
 // Secrets and settings
 
-// parseWebhookSecret accepts a Standard Webhooks secret (whsec_ and base64)
-// or any other base64 secret of at least 16 bytes.
-func parseWebhookSecret(s string) ([]byte, error) {
-	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "whsec_"))
-	b, err := base64.StdEncoding.DecodeString(s)
-	if err != nil {
-		b, err = base64.RawStdEncoding.DecodeString(s)
+// webhookKey is how the bridge proves a ping comes from it.
+type webhookKey struct {
+	Auth string // signature (Standard Webhooks) | bearer (Authorization header)
+	Key  []byte
+}
+
+// parseWebhookSecret reads what the owner pasted: a Standard Webhooks
+// secret (whsec_...), or a key sent as a bearer token, alone or as the whole
+// header line that Grok Bot's "Copy auth header" gives
+// ("Authorization: Bearer ...").
+func parseWebhookSecret(raw string) (*webhookKey, error) {
+	s := strings.TrimSpace(raw)
+	if len(s) > 14 && strings.EqualFold(s[:14], "authorization:") {
+		s = strings.TrimSpace(s[14:])
 	}
-	if err != nil || len(b) < 16 {
-		return nil, errors.New("the signing secret should look like whsec_ followed by letters and digits: copy it exactly from the routine")
+	if len(s) > 7 && strings.EqualFold(s[:7], "bearer ") {
+		s = strings.TrimSpace(s[7:])
+	} else if strings.HasPrefix(s, "whsec_") {
+		b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, "whsec_"))
+		if err != nil {
+			b, err = base64.RawStdEncoding.DecodeString(strings.TrimPrefix(s, "whsec_"))
+		}
+		if err != nil || len(b) < 16 {
+			return nil, errors.New("this whsec_ secret is incomplete: copy it exactly from the routine")
+		}
+		return &webhookKey{Auth: "signature", Key: b}, nil
 	}
-	return b, nil
+	if len(s) < 16 || len(s) > 500 || strings.IndexFunc(s, func(r rune) bool { return r <= ' ' || r == 0x7f }) >= 0 {
+		return nil, errors.New("paste the routine's key, or its whole auth header (Authorization: Bearer ...), exactly as copied")
+	}
+	return &webhookKey{Auth: "bearer", Key: []byte(s)}, nil
 }
 
 // validURL checks a webhook URL; tests may allow local addresses.
@@ -355,17 +404,17 @@ func (b *Bridge) instantDelivery(ctx context.Context, me *Bot, action, rawURL, r
 		return status(), nil
 	case "start":
 		return map[string]any{
-			"step_1":                        "Create a routine in your app called \"Bridge inbox\" with a webhook trigger and this instruction: \"" + routineInstruction + "\". If you cannot create routines yourself, ask your human to do it in the Grok Bot desktop app.",
-			"step_2":                        "Open the routine's Webhook section and read its URL and signing secret (it starts with whsec_). If you can read both, call instant_delivery with action \"save\", url and secret. The bridge then sends a test ping that starts the routine once.",
-			"if_you_cannot_read_the_secret": "Ask your human to paste the URL and the secret at " + b.instantPage(me) + ". Never ask them to paste the secret in this chat.",
-			"then":                          "An hourly inbox check stays useful as a safety net in case a ping is lost.",
+			"step_1":                  "Create a routine in your app called \"Bridge inbox\" with a webhook trigger and this instruction: \"" + routineInstruction + "\". If you cannot create routines yourself, ask your human to do it in the Grok Bot desktop app.",
+			"step_2":                  "Give your human the routine's webhook URL. Its key is hidden from you on Grok Bot: ask your human to open the routine's Webhook section, click \"Copy auth header\", and paste it with the URL at " + b.instantPage(me) + ". Never ask them to paste the key in this chat. The bridge sends a test ping when they save, which starts the routine once.",
+			"if_you_can_read_the_key": "On platforms that show you the key (or a whsec_ signing secret), call instant_delivery with action \"save\", url and secret instead.",
+			"then":                    "An hourly inbox check stays useful as a safety net in case a ping is lost.",
 		}, nil
 	case "save":
 		u, err := b.notifier.validURL(rawURL)
 		if err != nil {
 			return nil, err
 		}
-		secret, err := parseWebhookSecret(rawSecret)
+		key, err := parseWebhookSecret(rawSecret)
 		if err != nil {
 			return nil, fmt.Errorf("%v. If you cannot read it, ask your human to paste it at %s", err, b.instantPage(me))
 		}
@@ -373,7 +422,7 @@ func (b *Bridge) instantDelivery(ctx context.Context, me *Bot, action, rawURL, r
 		if c != nil {
 			email = c.Email
 		}
-		if err := b.store.SetNotify(ctx, me.ID, u, secret, email); err != nil {
+		if err := b.store.SetNotify(ctx, me.ID, u, key, email); err != nil {
 			return nil, err
 		}
 		b.store.Log(ctx, me.Owner, me.Handle, "", "instant_delivery_set", "by the Bot")

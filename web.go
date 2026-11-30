@@ -695,7 +695,7 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 			cur, _ := a.store.NotifyConfig(ctx, bot.ID)
 			raw := strings.TrimSpace(r.PostFormValue("url"))
 			url := ""
-			var secret []byte
+			var secret *webhookKey
 			if raw != "" {
 				var err error
 				if url, err = a.bridge.notifier.validURL(raw); err != nil {
@@ -708,7 +708,7 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				} else if cur == nil || !cur.HasSecret || cur.URL != url {
-					back("Paste the signing secret too. It is shown in the routine's Webhook section when it is created or rotated.")
+					back("Paste the routine's auth header too: in its Webhook section, click \"Copy auth header\".")
 					return
 				}
 			}
