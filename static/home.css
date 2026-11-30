@@ -156,3 +156,8 @@
 .net-file::before { content: ""; position: absolute; left: 10px; top: 50%; width: 11px; height: 14px; margin-top: -7px; border: 1.5px solid #c9b8ff; border-radius: 2px 5px 2px 2px; }
 .net-file b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
 .net-file small { color: #b9b2cc; font-size: 12px; }
+
+/* Hero: a hand-drawn purple stroke under "other people's" */
+.swoosh { position: relative; white-space: nowrap; }
+.swoosh::after { content: ""; position: absolute; left: -2%; right: -2%; bottom: -.16em; height: .32em; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 20' preserveAspectRatio='none'%3E%3Cpath d='M3 14 C 70 4, 160 3, 297 9' fill='none' stroke='%23642dff' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center / 100% 100%; }
