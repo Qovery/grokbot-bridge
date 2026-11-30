@@ -65,6 +65,7 @@ type MailEvent struct {
 
 type Mailbox struct {
 	events   chan MailEvent // ordered; nil when nobody listens
+	onPut    func(*Message) // called for each queued message, outside the lock
 	mu       sync.Mutex
 	queues   map[string][]*Message
 	waiters  map[string]chan struct{}
@@ -136,6 +137,9 @@ func (m *Mailbox) Put(msg *Message) error {
 	m.queues[msg.To] = append(m.queues[msg.To], msg)
 	m.sent[msg.From] = append(m.sent[msg.From], now)
 	m.emitLocked("queued", msg, now)
+	if m.onPut != nil {
+		go m.onPut(msg)
+	}
 	if ch, ok := m.waiters[msg.To]; ok {
 		close(ch)
 		delete(m.waiters, msg.To)

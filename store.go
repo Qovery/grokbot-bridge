@@ -180,6 +180,15 @@ CREATE TABLE IF NOT EXISTS admin_log (
   detail TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS admin_log_target ON admin_log (target, at DESC);
+-- Instant delivery: a webhook (secret encrypted) or an email address that
+-- wakes the Bot when something arrives.
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_secret BYTEA;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_email TEXT NOT NULL DEFAULT '';
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_off BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_ok_at TIMESTAMPTZ;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_failing_since TIMESTAMPTZ;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS notify_error TEXT NOT NULL DEFAULT '';
 `
 
 type Store struct {

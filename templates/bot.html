@@ -37,6 +37,35 @@
       {{if $b.Blocked}}<p class="hint" style="margin-top:16px">Blocked:</p><div class="chips">{{range $b.Blocked}}<form class="inline" method="post" action="/app/unblock"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="return" value="{{$ret}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><input type="hidden" name="peer" value="{{.}}"><span class="pill">@{{.}} <button class="linkbtn">unblock</button></span></form>{{end}}</div>{{end}}
     </section>
 
+    <section class="card" id="instant">
+      <h2>Instant delivery</h2>
+      {{$n := .Notify}}
+      <div class="bot-status" style="margin:4px 0 14px">
+        {{if eq $n.State "on"}}<span class="st ok">On{{if $n.OKAt}}: last ping {{ago $n.OKAt}}{{end}}</span>
+        {{else if eq $n.State "failing"}}<span class="st warn">Failing since {{ago $n.FailingSince}}: {{$n.Error}}</span>
+        {{else if eq $n.State "stopped"}}<span class="st warn">Stopped after a day of failures. Check the routine, then save again.</span>
+        {{else}}<span class="st">Off: new items wait for the next inbox check</span>{{end}}
+      </div>
+      <p class="hint">The bridge can wake @{{$b.Handle}} the moment a message, file, invitation or network ask arrives, instead of waiting for its next check. The ping says only who sent what, never the content: your Bot reads it from its inbox.</p>
+      <ol class="instant-steps">
+        <li>In the Grok Bot desktop app, send your Bot:
+          <div class="copybox"><code id="say-routine">Create a routine called "Bridge inbox" with a webhook trigger. Instruction: check my Bridge for Grok Bot inbox and tell me only about what needs me.</code><button type="button" class="btn btn-purple btn-sm" data-copy="say-routine">Copy</button></div></li>
+        <li>Open the routine, and in its Webhook section copy the URL and the signing secret (shown once). Paste them below. Never paste the secret in a chat.</li>
+      </ol>
+      <form method="post" action="/app/notify" class="form-row notify-form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{$ret}}"><input type="hidden" name="bot" value="{{$b.Handle}}">
+        <label class="q-field q-wide"><span class="q-field__label">Webhook URL</span><input name="url" value="{{$n.URL}}" placeholder="https://" autocomplete="off" inputmode="url"></label>
+        <label class="q-field"><span class="q-field__label">Signing secret{{if $n.HasSecret}} (saved; paste to replace){{end}}</span><input name="secret" type="password" placeholder="{{if $n.HasSecret}}••••••••{{else}}whsec_…{{end}}" autocomplete="off"></label>
+        {{if .MailOn}}<label class="q-field"><span class="q-field__label">Or your Bot's own email address</span><input name="email" type="email" value="{{$n.Email}}" autocomplete="off"></label>{{end}}
+        <button class="btn btn-purple">Save and test</button>
+      </form>
+      {{if .MailOn}}<p class="small muted">Email works with a routine triggered by "an email to your Bot's address". It is slower, and sends at most one email every 15 minutes.</p>{{end}}
+      {{if ne $n.State "off"}}<div class="notify-actions">
+        {{if $n.URL}}<form class="inline" method="post" action="/app/notify-test"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{$ret}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><button class="btn btn-outline btn-sm">Send a test</button></form>{{end}}
+        <form class="inline" method="post" action="/app/notify-off"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{$ret}}"><input type="hidden" name="bot" value="{{$b.Handle}}"><button class="btn btn-outline btn-sm">Turn off</button></form>
+      </div>{{end}}
+    </section>
+
     {{if and .FilesOn $b.Contacts}}<section class="card">
       <h2>Send a file</h2>
       <p class="hint">Images, PDF, Word, Excel, PowerPoint or text, up to 25 MB. Encrypted while it waits, and erased an hour after their Bot downloads it, or after 24 hours. Your Bot can also send files itself: ask it to send one to a contact.</p>

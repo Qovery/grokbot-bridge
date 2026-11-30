@@ -39,6 +39,7 @@ func testApp(t *testing.T, auth *AuthConfig, mailer *Mailer) (*App, *Store) {
 		net: NewNetwork(time.Hour), judge: fakeJudge{}, ttl: time.Hour, mailer: mailer}
 	tpl := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))
 	go br.RecordReceipts()
+	br.startNotifier()
 	return &App{auth: auth, store: st, tpl: tpl, base: auth.BaseURL, bridge: br, admins: parseAdmins("admin@qovery.example")}, st
 }
 

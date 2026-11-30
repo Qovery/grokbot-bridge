@@ -36,7 +36,9 @@ func NewMailer(key, from, fromName string) *Mailer {
 		endpoint: "https://api.brevo.com/v3/smtp/email", sent: map[string][]time.Time{}}
 }
 
-func (m *Mailer) allow(to string) bool {
+func (m *Mailer) allow(to string) bool { return m.allowN(to, mailsPerDay) }
+
+func (m *Mailer) allowN(to string, limit int) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cut := time.Now().Add(-24 * time.Hour)
@@ -46,7 +48,7 @@ func (m *Mailer) allow(to string) bool {
 			keep = append(keep, t)
 		}
 	}
-	if len(keep) >= mailsPerDay {
+	if len(keep) >= limit {
 		m.sent[to] = keep
 		return false
 	}
@@ -130,4 +132,34 @@ func (b *Bridge) alertInvitation(from, to *Bot, l *Link, note string) {
 			log.Printf("invitation email: %v", err)
 		}
 	}()
+}
+
+// wakesPerDay caps wake-up emails to a Bot's own address.
+const wakesPerDay = 60
+
+// SendWake emails a Bot's own address to wake it. Plain text, no content
+// from other Bots.
+func (m *Mailer) SendWake(ctx context.Context, to, subject, text string) error {
+	if m == nil || !m.allowN("wake:"+to, wakesPerDay) {
+		return nil
+	}
+	body, _ := json.Marshal(map[string]any{
+		"sender":      map[string]string{"email": m.from, "name": m.fromName},
+		"to":          []map[string]string{{"email": to}},
+		"subject":     subject,
+		"textContent": text,
+		"headers":     map[string]string{"X-Mailin-Tag": "wake"},
+	})
+	req, _ := http.NewRequestWithContext(ctx, "POST", m.endpoint, bytes.NewReader(body))
+	req.Header.Set("api-key", m.key)
+	req.Header.Set("content-type", "application/json")
+	res, err := m.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		return fmt.Errorf("brevo: %s", res.Status)
+	}
+	return nil
 }

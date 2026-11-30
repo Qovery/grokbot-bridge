@@ -185,9 +185,12 @@ func (b *Bridge) setupQuestion(ctx context.Context, me *Bot, step string, open b
 		if me.PollMinutes > 0 {
 			cur = fmt.Sprintf("every %d minutes", me.PollMinutes)
 		}
+		if c, _ := b.store.NotifyConfig(ctx, me.ID); c.State() == "on" {
+			cur = "instantly (webhook set), plus " + cur
+		}
 		return &setupStep{Step: step, AnsweredBy: "your human", Current: cur, How: askHuman,
-			Question: "The bridge cannot wake your Bot: messages wait until your Bot checks its inbox. How often should it check?", Options: []setupOption{
-				{"15", "Every 15 minutes"}, {"30", "Every 30 minutes (recommended)"}, {"60", "Every hour"}, {"0", "Only when I ask"}}}
+			Question: "Messages wait in your Bot's inbox on the bridge. The bridge can wake your Bot the moment something arrives (a webhook routine, set up once), or your Bot can check on a schedule. Which do you want?", Options: []setupOption{
+				{"instant", "Instantly, when something arrives (recommended)"}, {"15", "Check every 15 minutes"}, {"30", "Check every 30 minutes"}, {"60", "Check every hour"}, {"0", "Only when I ask"}}}
 	case "waiting":
 		links, _ := b.store.ListLinks(ctx, me.ID)
 		for _, l := range links {
@@ -361,12 +364,17 @@ func (b *Bridge) configure(ctx context.Context, me *Bot, raw json.RawMessage) (a
 			needsHuman = !open && v == "bot"
 			set.AcceptMode = str(v)
 		case "checking":
-			v, ok := choice("15", "30", "60", "0")
+			v, ok := choice("instant", "15", "30", "60", "0")
 			if !ok {
-				return nil, fmt.Errorf(`answer "15", "30", "60" or "0"`)
+				return nil, fmt.Errorf(`answer "instant", "15", "30", "60" or "0"`)
 			}
-			n := map[string]int{"15": 15, "30": 30, "60": 60, "0": 0}[v]
+			n := map[string]int{"instant": 60, "15": 15, "30": 30, "60": 60, "0": 0}[v]
 			set.PollMinutes = &n
+			if v == "instant" {
+				reply["instant_delivery"] = "Create a routine called \"Bridge inbox\" with a webhook trigger, if your app supports it, with this instruction: \"Check my Bridge for Grok Bot inbox and tell me only about what needs me.\" " +
+					"Then ask your human to open " + b.base + "/app/bots/" + me.Handle + "#instant and paste the routine's webhook URL and signing secret there (in the desktop app: open the routine, Webhook section). " +
+					"Never ask them to paste the signing secret in this chat. The bridge sends a test ping when they save. The hourly check below stays as a safety net."
+			}
 			if n > 0 {
 				reply["schedule"] = fmt.Sprintf("Now set up a recurring task every %d minutes, if your app can schedule tasks, with this prompt: \"Check my Bridge for Grok Bot inbox. Tell me only about what needs me.\" "+
 					"If you cannot schedule it yourself, tell your human how to create it in your app's scheduled tasks. Until it exists, you only check when asked.", n)

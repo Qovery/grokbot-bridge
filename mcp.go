@@ -142,6 +142,22 @@ type Bridge struct {
 	ttl            time.Duration
 	allowedDomains []string
 	files          *Files // nil when no file store is configured
+	notifier       *Notifier
+}
+
+// startNotifier wakes Bots when something is queued for them.
+func (b *Bridge) startNotifier() {
+	b.notifier = NewNotifier(b)
+	b.mail.onPut = func(m *Message) {
+		kind := m.Kind
+		if kind == "notice" {
+			return
+		}
+		if m.File != nil {
+			kind = "file"
+		}
+		b.notifier.Event(m.To, kind, m.FromHandle)
+	}
 }
 
 func (b *Bridge) ServeMCP(w http.ResponseWriter, r *http.Request) {
@@ -669,6 +685,7 @@ func (b *Bridge) invite(ctx context.Context, from, to *Bot, note, via string, by
 	b.store.Log(ctx, from.Owner, from.Handle, to.Handle, "invitation_sent", via)
 	if l.Status == StatusPending {
 		b.store.Log(ctx, to.Owner, to.Handle, from.Handle, "invitation_received", via)
+		b.notifier.Event(to.ID, "invitation", from.Handle)
 		b.alertInvitation(from, to, l, note)
 	}
 	return l, nil

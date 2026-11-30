@@ -478,7 +478,7 @@ func (a *App) botPage(w http.ResponseWriter, r *http.Request) {
 		receipts, _ := a.store.SentReceipts(ctx, v.ID, 20)
 		a.render(w, "bot.html", map[string]any{
 			"Me": s.Email, "CSRF": s.CSRF, "B": v, "IsAdmin": a.isAdmin(s.Email), "AccountStatus": a.store.AccountStatus(ctx, s.Email), "Keys": mine, "Base": a.base, "Return": "/app/bots/" + v.Handle,
-			"Links": links, "NewLink": takeFlash(w, r, linkFlashCookie), "Receipts": receipts, "Stats": a.store.Stats(ctx, v.ID), "FilesOn": a.bridge.files != nil,
+			"Links": links, "NewLink": takeFlash(w, r, linkFlashCookie), "Receipts": receipts, "Stats": a.store.Stats(ctx, v.ID), "FilesOn": a.bridge.files != nil, "Notify": notifyCfg(a.store, ctx, v.ID), "MailOn": a.bridge.mailer != nil,
 			"Flash": takeFlash(w, r, flashCookie), "NewKeyValue": takeFlash(w, r, keyFlashCookie), "JudgeOn": a.bridge.judge.Enabled(),
 		})
 		return
@@ -622,6 +622,9 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		setFlash(w, flashCookie, msg)
 		to := "/app"
 		if ret := r.PostFormValue("return"); strings.HasPrefix(ret, "/app/bots/") && !strings.ContainsAny(ret, "?#\\") && !strings.Contains(ret, "//") {
+			if strings.HasPrefix(r.PathValue("action"), "notify") {
+				ret += "#instant"
+			}
 			http.Redirect(w, r, ret, http.StatusSeeOther)
 			return
 		}
@@ -671,6 +674,64 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 		a.store.Log(ctx, me, bot.Handle, "", "invite_link_created", "website")
 		setFlash(w, linkFlashCookie, a.bridge.joinURL(l.Code))
 		back("Link created. Send it to one person; it works once and lasts 14 days.")
+	case "notify", "notify-off", "notify-test":
+		bot := owned(r.PostFormValue("bot"))
+		if bot == nil {
+			return
+		}
+		switch r.PathValue("action") {
+		case "notify-off":
+			_ = a.store.SetNotify(ctx, bot.ID, "", nil, "")
+			a.store.Log(ctx, me, bot.Handle, "", "instant_delivery_off", "website")
+			back("Instant delivery is off. @" + bot.Handle + " gets new items at its next inbox check.")
+		case "notify-test":
+			res, err := a.bridge.notifier.Test(ctx, bot)
+			if err != nil {
+				back("Test failed: " + err.Error() + ". Check the URL and the signing secret.")
+				return
+			}
+			back("Test delivered (" + res + "). Your Bot should start a run in a few seconds.")
+		default:
+			cur, _ := a.store.NotifyConfig(ctx, bot.ID)
+			raw := strings.TrimSpace(r.PostFormValue("url"))
+			url := ""
+			var secret []byte
+			if raw != "" {
+				var err error
+				if url, err = a.bridge.notifier.validURL(raw); err != nil {
+					back(err.Error())
+					return
+				}
+				if s := strings.TrimSpace(r.PostFormValue("secret")); s != "" {
+					if secret, err = parseWebhookSecret(s); err != nil {
+						back(err.Error())
+						return
+					}
+				} else if cur == nil || !cur.HasSecret || cur.URL != url {
+					back("Paste the signing secret too. It is shown in the routine's Webhook section when it is created or rotated.")
+					return
+				}
+			}
+			email := strings.TrimSpace(r.PostFormValue("email"))
+			if email != "" && (!strings.Contains(email, "@") || strings.ContainsAny(email, " <>,;") || len(email) > 254) {
+				back("That Bot email address does not look right.")
+				return
+			}
+			if err := a.store.SetNotify(ctx, bot.ID, url, secret, email); err != nil {
+				back("Could not save: " + err.Error())
+				return
+			}
+			a.store.Log(ctx, me, bot.Handle, "", "instant_delivery_set", "website")
+			if url != "" {
+				if res, err := a.bridge.notifier.Test(ctx, bot); err != nil {
+					back("Saved, but the test ping failed: " + err.Error() + ". Check the URL and the signing secret.")
+				} else {
+					back("Saved and tested (" + res + "). @" + bot.Handle + " now wakes up as soon as something arrives.")
+				}
+				return
+			}
+			back("Saved.")
+		}
 	case "invite-link-cancel":
 		if ok, err := a.store.CancelInviteLink(ctx, me, r.PostFormValue("code")); err != nil || !ok {
 			back("That link could not be cancelled: it may be used or expired already.")
@@ -863,4 +924,9 @@ func (a *App) action(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func notifyCfg(s *Store, ctx context.Context, bot string) *NotifyCfg {
+	c, _ := s.NotifyConfig(ctx, bot)
+	return c
 }
