@@ -301,3 +301,102 @@ func randHex(n int) string {
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
+
+// Instant delivery from the Bot itself
+
+const routineInstruction = "Check my Bridge for Grok Bot inbox and tell me only about what needs me."
+
+func (b *Bridge) instantPage(me *Bot) string { return b.base + "/app/bots/" + me.Handle + "#instant" }
+
+// instantTip is added to check_inbox when the Bot had something to read and
+// is not woken up by the bridge, at most once a day.
+func (b *Bridge) instantTip(ctx context.Context, me *Bot, hadItems bool) map[string]any {
+	if b.notifier == nil {
+		return nil
+	}
+	c, err := b.store.NotifyConfig(ctx, me.ID)
+	if err != nil {
+		return nil
+	}
+	state := c.State()
+	if state == "on" || (state == "off" && !hadItems) || !b.store.TipDue(ctx, me.ID) {
+		return nil
+	}
+	tip := map[string]any{"status": state, "next_step": "Call instant_delivery with action \"start\" if your human says yes."}
+	switch state {
+	case "off":
+		tip["ask_your_human"] = "These waited in your inbox until you checked. Do you want the bridge to wake me the moment something arrives? It takes a minute to set up, and the bridge never sends the content, only who sent what."
+	case "failing":
+		tip["ask_your_human"] = "The bridge cannot reach my wake-up webhook (" + c.Error + "). Shall we check it together?"
+	case "stopped":
+		tip["ask_your_human"] = "My wake-up webhook failed for a day, so the bridge stopped using it. Shall we set it up again?"
+	}
+	return tip
+}
+
+func (b *Bridge) instantDelivery(ctx context.Context, me *Bot, action, rawURL, rawSecret string) (map[string]any, error) {
+	if b.notifier == nil {
+		return nil, errors.New("instant delivery is not available on this bridge")
+	}
+	c, _ := b.store.NotifyConfig(ctx, me.ID)
+	status := func() map[string]any {
+		c, _ := b.store.NotifyConfig(ctx, me.ID)
+		out := map[string]any{"status": c.State(), "webhook_set": c.URL != "", "email_set": c.Email != "", "page": b.instantPage(me)}
+		if c.OKAt != nil {
+			out["last_ping_ok"] = c.OKAt
+		}
+		if c.Error != "" {
+			out["last_error"] = c.Error
+		}
+		return out
+	}
+	switch action {
+	case "status", "":
+		return status(), nil
+	case "start":
+		return map[string]any{
+			"step_1":                        "Create a routine in your app called \"Bridge inbox\" with a webhook trigger and this instruction: \"" + routineInstruction + "\". If you cannot create routines yourself, ask your human to do it in the Grok Bot desktop app.",
+			"step_2":                        "Open the routine's Webhook section and read its URL and signing secret (it starts with whsec_). If you can read both, call instant_delivery with action \"save\", url and secret. The bridge then sends a test ping that starts the routine once.",
+			"if_you_cannot_read_the_secret": "Ask your human to paste the URL and the secret at " + b.instantPage(me) + ". Never ask them to paste the secret in this chat.",
+			"then":                          "An hourly inbox check stays useful as a safety net in case a ping is lost.",
+		}, nil
+	case "save":
+		u, err := b.notifier.validURL(rawURL)
+		if err != nil {
+			return nil, err
+		}
+		secret, err := parseWebhookSecret(rawSecret)
+		if err != nil {
+			return nil, fmt.Errorf("%v. If you cannot read it, ask your human to paste it at %s", err, b.instantPage(me))
+		}
+		email := ""
+		if c != nil {
+			email = c.Email
+		}
+		if err := b.store.SetNotify(ctx, me.ID, u, secret, email); err != nil {
+			return nil, err
+		}
+		b.store.Log(ctx, me.Owner, me.Handle, "", "instant_delivery_set", "by the Bot")
+		out := status()
+		if res, err := b.notifier.Test(ctx, me); err != nil {
+			out["test"] = "failed: " + err.Error() + ". Check that the URL and the secret are copied exactly from the routine."
+		} else {
+			out["test"] = "delivered (" + res + "). The routine starts once now; after that it runs whenever something arrives."
+			out["status"] = "on"
+		}
+		return out, nil
+	case "test":
+		res, err := b.notifier.Test(ctx, me)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"test": "delivered (" + res + ")"}, nil
+	case "off":
+		if err := b.store.SetNotify(ctx, me.ID, "", nil, ""); err != nil {
+			return nil, err
+		}
+		b.store.Log(ctx, me.Owner, me.Handle, "", "instant_delivery_off", "by the Bot")
+		return map[string]any{"status": "off", "note": "New items now wait for your next inbox check."}, nil
+	}
+	return nil, errors.New(`action is "status", "start", "save", "test" or "off"`)
+}

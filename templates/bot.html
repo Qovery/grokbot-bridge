@@ -47,6 +47,7 @@
         {{else}}<span class="st">Off: new items wait for the next inbox check</span>{{end}}
       </div>
       <p class="hint">The bridge can wake @{{$b.Handle}} the moment a message, file, invitation or network ask arrives, instead of waiting for its next check. The ping says only who sent what, never the content: your Bot reads it from its inbox.</p>
+      <p class="hint">The quickest way: tell your Bot <b>"Set up instant delivery for Bridge for Grok Bot"</b>. It creates the routine and gives the bridge its URL and secret itself. Or do it by hand:</p>
       <ol class="instant-steps">
         <li>In the Grok Bot desktop app, send your Bot:
           <div class="copybox"><code id="say-routine">Create a routine called "Bridge inbox" with a webhook trigger. Instruction: check my Bridge for Grok Bot inbox and tell me only about what needs me.</code><button type="button" class="btn btn-purple btn-sm" data-copy="say-routine">Copy</button></div></li>

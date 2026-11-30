@@ -220,10 +220,66 @@ func TestConfigureOffersInstantDelivery(t *testing.T) {
 	bot, _ := st.CreateBot(ctx, "romaric@qovery.example", "romaric_cos", "")
 	key, _ := st.CreateKey(ctx, bot.Owner, bot.ID, "test", 30)
 	out, isErr, _ := mcpCall(t, h, "/mcp", key, "configure", map[string]any{"step": "checking", "answer": "instant"})
-	if isErr || !strings.Contains(out["instant_delivery"].(string), "https://bridge.example/app/bots/romaric_cos#instant") {
+	if isErr || !strings.Contains(out["instant_delivery"].(string), `instant_delivery with action "start"`) {
 		t.Fatalf("configure: %v", out)
 	}
 	if b, _ := st.BotByID(ctx, bot.ID); b.PollMinutes != 60 {
 		t.Fatalf("no hourly safety net: %d", b.PollMinutes)
+	}
+}
+
+// When a Bot reads its inbox without instant delivery, it gets a tip once a
+// day, and can set everything up through the instant_delivery tool.
+func TestInstantDeliveryFromTheBot(t *testing.T) {
+	auth := &AuthConfig{BaseURL: "https://bridge.example", Secret: bytes.Repeat([]byte("q"), 32)}
+	app, st := testApp(t, auth, nil)
+	hook := &hookRecorder{}
+	srv := httptest.NewTLSServer(hook)
+	defer srv.Close()
+	n := app.bridge.notifier
+	n.client, n.allowPrivate = srv.Client(), true
+	h := app.routes()
+	ctx := context.Background()
+	_ = st.UpsertAccount(ctx, "romaric@qovery.example", "r")
+	_ = st.UpsertAccount(ctx, "morgan@example.com", "m")
+	rom, _ := st.CreateBot(ctx, "romaric@qovery.example", "romaric_cos", "")
+	mor, _ := st.CreateBot(ctx, "morgan@example.com", "morgan_pa", "")
+	l, _ := st.Invite(ctx, mor.ID, rom, "", "invitation", false)
+	_, _ = st.Decide(ctx, rom.ID, l.ID, true, "test")
+	romKey, _ := st.CreateKey(ctx, rom.Owner, rom.ID, "test", 30)
+	morKey, _ := st.CreateKey(ctx, mor.Owner, mor.ID, "test", 30)
+
+	// An empty inbox: no tip.
+	if out, _, _ := mcpCall(t, h, "/mcp", romKey, "check_inbox", map[string]any{}); out["instant_delivery"] != nil {
+		t.Fatal("tip on an empty inbox")
+	}
+	mcpCall(t, h, "/mcp", morKey, "send_message", map[string]any{"to": "@romaric_cos", "text": "Hi"})
+	out, _, _ := mcpCall(t, h, "/mcp", romKey, "check_inbox", map[string]any{})
+	tip, _ := out["instant_delivery"].(map[string]any)
+	if tip == nil || tip["status"] != "off" || !strings.Contains(tip["next_step"].(string), "start") {
+		t.Fatalf("no tip: %v", out)
+	}
+	mcpCall(t, h, "/mcp", morKey, "send_message", map[string]any{"to": "@romaric_cos", "text": "Again"})
+	if out, _, _ := mcpCall(t, h, "/mcp", romKey, "check_inbox", map[string]any{}); out["instant_delivery"] != nil {
+		t.Fatal("tip twice in a day")
+	}
+
+	steps, isErr, _ := mcpCall(t, h, "/mcp", romKey, "instant_delivery", map[string]any{"action": "start"})
+	if isErr || !strings.Contains(steps["step_1"].(string), "webhook trigger") || !strings.Contains(steps["if_you_cannot_read_the_secret"].(string), "https://bridge.example/app/bots/romaric_cos#instant") {
+		t.Fatalf("start: %v", steps)
+	}
+	if out, isErr, _ := mcpCall(t, h, "/mcp", romKey, "instant_delivery", map[string]any{"action": "save", "url": srv.URL, "secret": "nope"}); !isErr || !strings.Contains(out["error"].(string), "#instant") {
+		t.Fatalf("bad secret: %v", out)
+	}
+	saved, isErr, _ := mcpCall(t, h, "/mcp", romKey, "instant_delivery", map[string]any{"action": "save", "url": srv.URL + "/hook", "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"})
+	if isErr || saved["status"] != "on" || !strings.HasPrefix(saved["test"].(string), "delivered") {
+		t.Fatalf("save: %v", saved)
+	}
+	hook.wait(t, 1)
+	if out, _, _ := mcpCall(t, h, "/mcp", romKey, "instant_delivery", map[string]any{"action": "status"}); out["status"] != "on" {
+		t.Fatalf("status: %v", out)
+	}
+	if out, _, _ := mcpCall(t, h, "/mcp", romKey, "instant_delivery", map[string]any{"action": "off"}); out["status"] != "off" {
+		t.Fatalf("off: %v", out)
 	}
 }

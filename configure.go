@@ -371,9 +371,7 @@ func (b *Bridge) configure(ctx context.Context, me *Bot, raw json.RawMessage) (a
 			n := map[string]int{"instant": 60, "15": 15, "30": 30, "60": 60, "0": 0}[v]
 			set.PollMinutes = &n
 			if v == "instant" {
-				reply["instant_delivery"] = "Create a routine called \"Bridge inbox\" with a webhook trigger, if your app supports it, with this instruction: \"Check my Bridge for Grok Bot inbox and tell me only about what needs me.\" " +
-					"Then ask your human to open " + b.base + "/app/bots/" + me.Handle + "#instant and paste the routine's webhook URL and signing secret there (in the desktop app: open the routine, Webhook section). " +
-					"Never ask them to paste the signing secret in this chat. The bridge sends a test ping when they save. The hourly check below stays as a safety net."
+				reply["instant_delivery"] = "Now call instant_delivery with action \"start\": it gives the steps (a routine with a webhook trigger, then its URL and secret). The hourly check below stays as a safety net."
 			}
 			if n > 0 {
 				reply["schedule"] = fmt.Sprintf("Now set up a recurring task every %d minutes, if your app can schedule tasks, with this prompt: \"Check my Bridge for Grok Bot inbox. Tell me only about what needs me.\" "+

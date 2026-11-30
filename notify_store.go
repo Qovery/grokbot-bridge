@@ -102,3 +102,10 @@ func (s *Store) NotifyResult(ctx context.Context, bot string, err error) bool {
 		WHERE id = $1 RETURNING notify_off`, bot, msg, notifyGiveUp.Seconds()).Scan(&off)
 	return off
 }
+
+// TipDue reports whether the Bot may be reminded about instant delivery
+// now, at most once a day, and records the reminder.
+func (s *Store) TipDue(ctx context.Context, bot string) bool {
+	t, err := s.db.Exec(ctx, `UPDATE bots SET notify_tip_at = now() WHERE id = $1 AND (notify_tip_at IS NULL OR notify_tip_at < now() - interval '24 hours')`, bot)
+	return err == nil && t.RowsAffected() == 1
+}
