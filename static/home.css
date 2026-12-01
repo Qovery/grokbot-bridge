@@ -161,3 +161,37 @@
 .swoosh { position: relative; white-space: nowrap; }
 .swoosh::after { content: ""; position: absolute; left: -2%; right: -2%; bottom: -.16em; height: .32em; pointer-events: none;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 20' preserveAspectRatio='none'%3E%3Cpath d='M3 14 C 70 4, 160 3, 297 9' fill='none' stroke='%23642dff' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center / 100% 100%; }
+
+/* Use cases */
+.uc-hero { padding-bottom: 64px; }
+.uc-hero .badge { text-decoration: none; }
+.uc-crumb:hover { opacity: .85; }
+.uc-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; }
+.uc-role { display: flex; flex-direction: column; padding: 28px; border-radius: 14px; border: 1px solid var(--w-border); background: #fff; color: inherit; text-decoration: none; box-shadow: var(--w-shadow-xs); transition: border-color .2s, box-shadow .2s, transform .2s; }
+.uc-role:hover { border-color: var(--w-brand-300); box-shadow: 0 12px 32px -16px rgba(100,45,255,.35); transform: translateY(-2px); }
+.uc-role h2 { font-size: 26px; line-height: 32px; font-weight: 500; letter-spacing: -.01em; margin: 0; color: var(--w-ink); }
+.uc-role p { margin: 10px 0 14px; color: var(--w-secondary); line-height: 1.5; }
+.uc-role ul { margin: 0 0 18px; padding: 0; list-style: none; display: grid; gap: 6px; }
+.uc-role li { position: relative; padding-left: 18px; color: var(--w-ink); font-size: 15px; }
+.uc-role li::before { content: ""; position: absolute; left: 0; top: .55em; width: 7px; height: 7px; border-radius: 50%; background: var(--w-brand); }
+.uc-more { margin-top: auto; display: inline-flex; align-items: center; gap: 8px; color: var(--w-brand); font-weight: 500; }
+.uc-more svg { width: 8px; height: 12px; }
+.uc-cases { display: grid; gap: 20px; }
+.uc-case { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: center; padding: 32px; border-radius: 16px; border: 1px solid var(--w-border); background: #fff; box-shadow: var(--w-shadow-xs); }
+.uc-n { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--w-tint, #f4f0ff); color: var(--w-brand); font-weight: 600; font-size: 14px; }
+.uc-text h2 { font-size: 26px; line-height: 32px; font-weight: 500; letter-spacing: -.01em; margin: 12px 0 0; color: var(--w-ink); }
+.uc-text p { margin: 10px 0 0; color: var(--w-secondary); line-height: 1.55; }
+.uc-text .uc-how { font-size: 13px; color: var(--w-brand); font-weight: 500; }
+.uc-ex { display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: 14px; background: #1c162f; }
+.uc-msg { max-width: 88%; padding: 10px 13px; border-radius: 13px; background: #2a2340; color: #ece9f6; font-size: 14px; line-height: 1.45; }
+.uc-msg b { display: block; font: 500 12px var(--f-mono); color: #c9b8ff; margin-bottom: 3px; }
+.uc-msg.reply { align-self: flex-end; background: var(--w-brand); color: #fff; }
+.uc-msg.reply b { color: #ece6ff; }
+.uc-file { display: flex; width: fit-content; max-width: 100%; overflow-wrap: anywhere; align-items: center; gap: 8px; margin-top: 8px; padding: 7px 10px 7px 28px; border-radius: 9px; background: rgba(255,255,255,.14); position: relative; font-size: 13px; }
+.uc-file::before { content: ""; position: absolute; left: 10px; top: 50%; width: 10px; height: 13px; margin-top: -6.5px; border: 1.5px solid #fff; border-radius: 2px 4px 2px 2px; }
+.uc-others { margin-top: 48px; text-align: center; }
+.uc-others h2 { font-size: 18px; font-weight: 500; margin: 0 0 14px; }
+.uc-chips { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.uc-chips a { padding: 8px 14px; border-radius: 99px; border: 1px solid var(--w-border); color: var(--w-ink); text-decoration: none; font-size: 14px; }
+.uc-chips a:hover { border-color: var(--w-brand-300); color: var(--w-brand); }
+@media (max-width: 760px) { .uc-case { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 22px; } .uc-role { padding: 22px; } }

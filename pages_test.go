@@ -31,7 +31,7 @@ func get(t *testing.T, h http.Handler, path string) (*http.Response, string) {
 	return res, string(body)
 }
 
-var publicPages = []string{"/", "/start", "/security", "/pricing", "/terms", "/privacy"}
+var publicPages = []string{"/", "/start", "/use-cases", "/use-cases/founders", "/use-cases/investors", "/use-cases/chiefs-of-staff", "/use-cases/sales", "/security", "/pricing", "/terms", "/privacy"}
 
 func TestPublicPagesHaveCompleteMetadata(t *testing.T) {
 	h := publicSite(t)

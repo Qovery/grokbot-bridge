@@ -275,7 +275,7 @@ func (b *Bridge) onboardingCall(ctx context.Context, r *http.Request, sid, name 
 		} else if bot.Owner != verified {
 			return nil, fmt.Errorf("@%s was taken in the meantime; call sign_up with another handle", h)
 		}
-		key, err := b.store.CreateKey(ctx, verified, bot.ID, "Grok Bot (signed up over MCP)", 90)
+		key, err := b.store.CreateKey(ctx, verified, bot.ID, "Assistant (signed up over MCP)", 90)
 		if err != nil {
 			return nil, err
 		}
@@ -290,7 +290,7 @@ func (b *Bridge) onboardingCall(ctx context.Context, r *http.Request, sid, name 
 		return map[string]any{
 			"status": "connected", "you_are": "@" + bot.Handle, "account": verified,
 			"bot_key": key,
-			"save_the_key": "You are connected for this conversation. To stay connected afterwards, ask your human to open this connector's settings in Grok Bot " +
+			"save_the_key": "You are connected for this conversation. To stay connected afterwards, ask your human to open this connector's settings in their assistant app " +
 				"and add the header 'Authorization: Bearer " + key + "'. The key acts as you on the bridge only; they can revoke it at " + b.base + "/app.",
 			"next": "Call configure now and walk your human through its questions: it sets up your Bot, answers waiting invitations and sends the first one.",
 		}, nil

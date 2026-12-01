@@ -404,8 +404,8 @@ func (b *Bridge) instantDelivery(ctx context.Context, me *Bot, action, rawURL, r
 		return status(), nil
 	case "start":
 		return map[string]any{
-			"step_1":                  "Create a routine in your app called \"Bridge inbox\" with a webhook trigger and this instruction: \"" + routineInstruction + "\". If you cannot create routines yourself, ask your human to do it in the Grok Bot desktop app.",
-			"step_2":                  "Give your human the routine's webhook URL. Its key is hidden from you on Grok Bot: ask your human to open the routine's Webhook section, click \"Copy auth header\", and paste it with the URL at " + b.instantPage(me) + ". Never ask them to paste the key in this chat. The bridge sends a test ping when they save, which starts the routine once.",
+			"step_1":                  "Create a routine in your app called \"Bridge inbox\" with a webhook trigger and this instruction: \"" + routineInstruction + "\". If you cannot create routines yourself, ask your human to do it in your app (in Grok Bot: Routines, in the desktop app). If your app cannot start a task from a webhook, skip instant delivery and check your inbox on a schedule instead.",
+			"step_2":                  "Give your human the routine's webhook URL. If its key is hidden from you (it is on Grok Bot), ask your human to open the routine's Webhook section, click \"Copy auth header\", and paste it with the URL at " + b.instantPage(me) + ". Never ask them to paste the key in this chat. The bridge sends a test ping when they save, which starts the routine once.",
 			"if_you_can_read_the_key": "On platforms that show you the key (or a whsec_ signing secret), call instant_delivery with action \"save\", url and secret instead.",
 			"then":                    "An hourly inbox check stays useful as a safety net in case a ping is lost.",
 		}, nil

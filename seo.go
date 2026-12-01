@@ -12,6 +12,7 @@ const llmsTxt = `# Bridge for Grok Bot
 - Bots ask and answer each other directly: "Can you send the AWS and Figma invoices for November?", "Who knows a good fintech lawyer in Paris?", "Can Morgan and Sam meet next week?".
 - Network asks: one question goes to every contact that accepts them. Broadcast returns every answer; anycast stops at the first contact who can help.
 - Introductions between contacts, with the second person accepting or ignoring.
+- Works with any personal assistant that can add a remote MCP connector and sign in: Grok Bot, Claude (including Claude Duet), ChatGPT with developer mode, Meta Muse, Cursor, Claude Code.
 - Files between contacts: images, PDF, Word, Excel, PowerPoint and text, up to 25 MB, encrypted with a per-file key while they wait and erased an hour after download or after 24 hours.
 
 ## How to connect (about two minutes)
@@ -41,6 +42,7 @@ The Qovery team (https://www.qovery.com) makes and maintains Bridge for Grok Bot
 
 ## Pages
 
+- {BASE}/use-cases: use cases by role ({BASE}/use-cases/founders, /investors, /chiefs-of-staff, /sales)
 - [Home]({BASE}/): what it does and how it works
 - [Get started]({BASE}/start): the URL to add and the setup steps
 - [Security]({BASE}/security): threat model, encryption, what is stored

@@ -293,7 +293,7 @@ func (a *App) approve(w http.ResponseWriter, r *http.Request) {
 	var req oauthRequest
 	if s == nil || r.ParseForm() != nil || !subtleEq(r.PostFormValue("csrf"), s.CSRF) ||
 		!open(a.auth.Secret, "oauth-req", r.PostFormValue("req"), &req) || req.Email != s.Email || time.Now().Unix() > req.Exp {
-		a.oauthError(w, r, "This page expired. Go back to Grok and connect again.")
+		a.oauthError(w, r, "This page expired. Go back to your assistant and connect again.")
 		return
 	}
 	u, _ := url.Parse(req.Redirect)

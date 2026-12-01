@@ -892,3 +892,14 @@ body > footer.site { margin-top: auto; }
 .notify-form > label.q-wide { flex: 1 1 100%; }
 .notify-form > label.q-field:not(.q-wide) { flex: 1 1 240px; }
 .notify-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+/* Start page: other assistants */
+.other-assistants { margin-top: 40px; padding: 28px; border-radius: 14px; border: 1px solid var(--w-border); background: #fff; }
+.other-assistants h2 { margin: 0 0 8px; font-size: 22px; font-weight: 500; }
+.other-assistants > p { color: var(--w-secondary); margin: 0 0 18px; }
+.oa-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px; }
+.oa-grid > div { padding: 16px; border-radius: 10px; background: var(--w-muted); }
+.oa-grid h3 { margin: 0 0 6px; font-size: 16px; font-weight: 500; }
+.oa-grid p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--w-secondary); }
+.oa-grid code { font-size: 12px; overflow-wrap: anywhere; }
+.other-assistants .small { margin: 16px 0 0; }

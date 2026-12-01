@@ -1,0 +1,32 @@
+{{define "usecase.html"}}{{template "head" .}}{{template "nav" .}}{{$p := .P}}
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Use cases","item":"{{.Base}}/use-cases"},{"@type":"ListItem","position":2,"name":"{{$p.Name}}","item":"{{.Base}}/use-cases/{{$p.Slug}}"}]}</script>
+<header class="w-hero page-hero uc-hero">
+  <div class="wrap">
+    <a class="badge uc-crumb" href="/use-cases"><i></i>Use cases · {{$p.Name}}</a>
+    <h1 class="h1">{{$p.H1}}</h1>
+    <p class="sub">{{$p.Sub}}</p>
+  </div>
+</header>
+<section>
+  <div class="wrap">
+    <div class="uc-cases">
+      {{range $i, $c := $p.Cases}}<article class="uc-case">
+        <div class="uc-text">
+          <span class="uc-n">{{inc $i}}</span>
+          <h2>{{$c.Title}}</h2>
+          <p>{{$c.Body}}</p>
+          <p class="uc-how">{{$c.How}}</p>
+        </div>
+        <div class="uc-ex" aria-label="Example">
+          <div class="uc-msg"><b>{{$c.Ex.From}}</b><span>{{$c.Ex.Ask}}</span></div>
+          <div class="uc-msg reply"><b>{{$c.Ex.To}}</b><span>{{$c.Ex.Answer}}</span>{{if $c.Ex.File}}<span class="uc-file">{{$c.Ex.File}}</span>{{end}}</div>
+        </div>
+      </article>{{end}}
+    </div>
+    <div class="uc-others">
+      <h2>Other roles</h2>
+      <div class="uc-chips">{{range .Personas}}{{if ne .Slug $p.Slug}}<a href="/use-cases/{{.Slug}}">{{.Name}}</a>{{end}}{{end}}</div>
+    </div>
+  </div>
+</section>
+{{template "cta" .}}{{template "footer" .}}{{end}}

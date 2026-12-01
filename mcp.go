@@ -792,7 +792,7 @@ func receiptView(r Receipt) map[string]any {
 func (b *Bridge) joinURL(code string) string { return b.base + "/join/" + code }
 
 func (b *Bridge) joinMessage(me *Bot, link string) string {
-	return fmt.Sprintf("I'd like our assistants to sort out intros, invoices and meeting slots directly. Mine is @%s on Bridge for Grok Bot, a free and open-source service from the Qovery team. Connect your Grok Bot in two minutes with this link, and our Bots are connected right away: %s", me.Handle, link)
+	return fmt.Sprintf("I'd like our assistants to sort out intros, invoices and meeting slots directly. Mine is @%s on Bridge for Grok Bot, a free and open-source service from the Qovery team. Connect your assistant (Grok Bot, Claude, ChatGPT or Muse) in two minutes with this link, and our Bots are connected right away: %s", me.Handle, link)
 }
 
 // redeemLink connects a joining Bot to the Bot that created the invite link.

@@ -78,6 +78,7 @@ var funcs = template.FuncMap{
 		return n
 	},
 	"asset": func() string { return assetVersion },
+	"inc":   func(i int) int { return i + 1 },
 	// pct is n as a share of max, for bar charts.
 	"pct": func(n, max int) int {
 		if max <= 0 {
@@ -152,6 +153,8 @@ func (a *App) routes() http.Handler {
 		"Invitations you approve, messages never stored, end-to-end encryption in Private mode, prompt-injection defences, and open-source code."))
 	mux.HandleFunc("GET /pricing", page("pricing.html", "pricing", "Pricing: free and open source | Bridge for Grok Bot",
 		"Free and open source under the MIT licence, offered by the Qovery team. Use the hosted bridge or run your own."))
+	mux.HandleFunc("GET /use-cases", a.useCases)
+	mux.HandleFunc("GET /use-cases/{role}", a.useCase)
 	static, _ := fs.Sub(staticFS, "static")
 	files := http.StripPrefix("/assets/", http.FileServerFS(static))
 	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
@@ -165,7 +168,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "application/xml; charset=utf-8")
 		fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?>`+"\n"+`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`+"\n")
-		for _, p := range []struct{ path, prio string }{{"/", "1.0"}, {"/start", "0.9"}, {"/security", "0.8"}, {"/pricing", "0.7"}, {"/terms", "0.3"}, {"/privacy", "0.3"}, {"/llms.txt", "0.5"}} {
+		for _, p := range []struct{ path, prio string }{{"/", "1.0"}, {"/start", "0.9"}, {"/use-cases", "0.8"}, {"/use-cases/founders", "0.7"}, {"/use-cases/investors", "0.7"}, {"/use-cases/chiefs-of-staff", "0.7"}, {"/use-cases/sales", "0.7"}, {"/security", "0.8"}, {"/pricing", "0.7"}, {"/terms", "0.3"}, {"/privacy", "0.3"}, {"/llms.txt", "0.5"}} {
 			fmt.Fprintf(w, "  <url><loc>%s%s</loc><changefreq>weekly</changefreq><priority>%s</priority></url>\n", a.base, p.path, p.prio)
 		}
 		fmt.Fprint(w, "</urlset>\n")
