@@ -68,16 +68,23 @@ func NewNotifier(b *Bridge) *Notifier {
 // dialer refuses private, loopback and link-local addresses, so a webhook
 // cannot be pointed at the bridge's own network.
 func (n *Notifier) dialer() *net.Dialer {
-	return &net.Dialer{Timeout: 5 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+	return &net.Dialer{Timeout: 5 * time.Second, Control: func(network, address string, c syscall.RawConn) error {
 		if n.allowPrivate {
 			return nil
 		}
-		host, _, _ := net.SplitHostPort(address)
-		if ip := net.ParseIP(host); ip == nil || !publicIP(ip) {
-			return errors.New("webhook address is not public")
-		}
-		return nil
+		return publicOnly(network, address, c)
 	}}
+}
+
+// publicOnly is a net.Dialer Control that refuses private, loopback and
+// link-local addresses. It runs on the address DNS returned, just before
+// connecting, so a public name that points inside is refused too.
+func publicOnly(_, address string, _ syscall.RawConn) error {
+	host, _, _ := net.SplitHostPort(address)
+	if ip := net.ParseIP(host); ip == nil || !publicIP(ip) {
+		return errors.New("the address is not public")
+	}
+	return nil
 }
 
 var cgnat = &net.IPNet{IP: net.IP{100, 64, 0, 0}, Mask: net.CIDRMask(10, 32)}
