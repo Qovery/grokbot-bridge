@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -129,15 +131,45 @@ func consentCSP(redirect string) string {
 		formAction(redirect) + "; frame-ancestors 'none'; base-uri 'none'"
 }
 
+// newPublicClient makes requests to URLs that strangers choose. It connects
+// to public addresses only, and does not follow redirects.
+func newPublicClient() *http.Client {
+	d := &net.Dialer{Timeout: 5 * time.Second, Control: publicOnly}
+	return &http.Client{
+		Timeout:       5 * time.Second,
+		Transport:     &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 5 * time.Second, MaxIdleConns: 20, IdleConnTimeout: 30 * time.Second},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+var publicClient = newPublicClient()
+
 // client resolves a client_id: one this bridge signed at registration, or an
-// https URL serving a client ID metadata document.
+// https URL serving a client ID metadata document. Anybody can choose that
+// URL without signing in, so it goes through publicClient, and a failed fetch
+// is logged with its host.
 func (b *Bridge) client(ctx context.Context, id string) (*oauthClient, error) {
 	if strings.HasPrefix(id, "https://") {
-		req, _ := http.NewRequestWithContext(ctx, "GET", id, nil)
+		if _, err := validWebhookURL(id); err != nil {
+			return nil, errors.New("the client's metadata must be at a public https address")
+		}
+		req, err := http.NewRequestWithContext(ctx, "GET", id, nil)
+		if err != nil {
+			return nil, errors.New("the client's metadata must be at a public https address")
+		}
 		req.Header.Set("accept", "application/json")
-		c := &http.Client{Timeout: 5 * time.Second}
+		c := b.metadataClient
+		if c == nil {
+			c = publicClient
+		}
 		res, err := c.Do(req)
 		if err != nil {
+			var cause error = err
+			var ue *url.Error
+			if errors.As(err, &ue) {
+				cause = ue.Err // without the full URL, which a stranger chose
+			}
+			log.Printf("oauth: could not fetch client metadata from %q: %v", req.URL.Host, cause)
 			return nil, errors.New("could not fetch the client's metadata")
 		}
 		defer res.Body.Close()

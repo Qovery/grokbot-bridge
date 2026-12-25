@@ -147,6 +147,7 @@ type Bridge struct {
 	allowedDomains []string
 	files          *Files // nil when no file store is configured
 	notifier       *Notifier
+	metadataClient *http.Client // tests only; nil means publicClient
 }
 
 // startNotifier wakes Bots when something is queued for them.
